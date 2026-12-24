@@ -111,6 +111,24 @@ def keep_ranges(spec, tr):
     return [(a, a + max(1, round((b - a) * FPS)) / FPS) for a, b in out]
 
 
+def replace_lines(words, lines):
+    """Swap whole caption lines for corrected wording, spread evenly over the time given (episode times)."""
+    done = 0
+    for n, x in enumerate(sorted(lines or [], key=lambda x: parse_time(x.get("from", 0))), 1):
+        if any(x.get(k) in (None, "") for k in ("from", "to", "text")):
+            fail(f"Caption line {n} needs from:, to: and text:.")
+        a, b, new = parse_time(x["from"]), parse_time(x["to"]), str(x["text"]).split()
+        if b <= a or a < done:
+            fail(f"Caption line {n} ({x['from']}-{x['to']}) ends before it starts, or overlaps the line before it.")
+        done, size, t, put = b, sum(len(w) + 1 for w in new), a, []
+        for w in new:
+            e = t + (b - a) * (len(w) + 1) / size
+            put.append({"w": w, "a": t, "b": e})
+            t = e
+        words = [w for w in words if w["a"] < a] + put + [w for w in words if w["a"] >= b]
+    return words
+
+
 def to_output(t, keeps):
     pos = 0
     for a, b in keeps:
@@ -161,7 +179,7 @@ def plan(d):
     cap = spec.get("captions") or {}
     fixes = {norm(k): v for k, v in ((b.get("fixes") or {}) | (cap.get("fixes") or {})).items()}
     words = []
-    for w in tr["words"]:
+    for w in replace_lines(tr["words"], cap.get("lines")):
         t = to_output(w["a"] + .001, keeps)
         if t is None:
             continue

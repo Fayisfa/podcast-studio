@@ -15,6 +15,8 @@ remove_fillers: true        # um, uh
 captions:
   show: true
   fixes: {anthropic's: Anthropic's}
+  lines:                    # optional: corrected wording for a whole line. Times are in the episode, not the reel
+  - {from: 12:31.5, to: 12:35, text: The words to show instead.}
 music: null                 # a file in assets/music/
 progress_bar: true
 end_card: true              # or an announcement, last line smaller:

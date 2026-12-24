@@ -50,6 +50,20 @@ class Cutting(unittest.TestCase):
         self.assertEqual(reel.snap(ws, 1.5, 3.0), (1.2, 3.1))
 
 
+class CaptionLines(unittest.TestCase):
+    def test_whole_line_replaced(self):
+        w = reel.replace_lines(words("one two three four five"), [{"from": .4, "to": 1.5, "text": "brand new words here"}])
+        self.assertEqual(" ".join(x["w"] for x in w), "one brand new words here five")
+        self.assertEqual([x["a"] for x in w], sorted(x["a"] for x in w))
+        self.assertAlmostEqual(w[4]["b"], 1.5)
+
+    def test_mistakes(self):
+        for bad in ([{"from": 1, "to": 2}], [{"from": 2, "to": 1, "text": "a"}],
+                    [{"from": 0, "to": 2, "text": "a"}, {"from": 1, "to": 3, "text": "b"}]):
+            with self.assertRaises(StudioError):
+                reel.replace_lines(words("one two"), bad)
+
+
 class Finding(unittest.TestCase):
     ws = words("The plan is simple, but the plan changes by 40%.")
 
