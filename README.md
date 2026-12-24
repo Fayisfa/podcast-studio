@@ -33,12 +33,21 @@ When you are done with an episode, type `/finish ep012`. It shows what will be k
 | `footage` | Real video of what is being discussed, while the voice carries on |
 | `mixed` | A bit of both |
 | `clean` | The speaker, captions, a title and a name tag |
+| `spotlight` | One person explains one thing. Key words light up, and the speaker blurs while a picture shows in front. Your channel name stays on screen |
+| `trailer` | Short moments from the whole episode joined together, in a nearly square picture on black, with big words and doodles |
+
+Examples: `/reel ep012.mp4 12:30-13:00 spotlight` and `/reel ep012.mp4 trailer` (Claude suggests the lines and you choose).
+
+Any of them can also have big styled words that appear as they are said (English, Malayalam or Hindi), hand-drawn doodles and pictures floating beside the speaker, and zooms. Just ask: `make "13-hour outage" big, and draw a sad robot next to him`.
 
 ## Style of reel
 | Style | What you see |
 |---|---|
 | `full` | The speaker fills the screen |
 | `panel` | Your logo on top, the video in the middle and a big headline below. Animated scenes can replace the video while the voice carries on |
+| `square` | A nearly square picture on black, with your logo in the corner |
+
+The type picks a style for you. Say "panel style" or another one to change it.
 
 Example: `/reel ep012.mp4 5:10-5:40 8:02-8:35 panel style, title "Why sleep matters", explain the steps with animations, end with "New episode Friday"`
 
@@ -64,7 +73,7 @@ This is an early version, developed on an Apple Silicon Mac. Linux is untested. 
 Everything runs on your computer except Claude itself, which reads the transcript and preview pictures.
 
 ## Not included yet
-Full-episode editing, several separate cameras, square and wide versions, automatic posting. See `docs/ROADMAP.md`.
+Full-episode editing, several separate cameras, exactly square (1:1) and wide versions, automatic posting. See `docs/ROADMAP.md`.
 
 ## Licence
 The code is [MIT](LICENSE). The Bricolage Grotesque font is under the [Open Font License](brand/fonts/OFL.txt). Tools and skills that setup downloads have their own licences. You are responsible for having the rights to the videos, music and pictures you use.

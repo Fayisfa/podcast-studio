@@ -2,6 +2,7 @@
 import subprocess
 import cv2
 import numpy as np
+from .overlay import zoom_at
 from .reel import STAGE
 from .util import *
 
@@ -230,7 +231,7 @@ def views(s, w, h, W=W, H=H):
         return [((min(max(x, lo), hi), y, cw, ch), (0, 0, W, H))]
     k = min(W / w, H / h)
     ww, hh = round(w * k), round(h * k)
-    return [((0, 0, w, h), ((W - ww) // 2, max(0, (H - hh) // 2 - (120 if H > W else 0)), ww, hh))]
+    return [((0, 0, w, h), ((W - ww) // 2, max(0, (H - hh) // 2 - (120 if H > 1.5 * W else 0)), ww, hh))]
 
 
 def faces_out(s, w, h, frame):
@@ -245,19 +246,32 @@ def faces_out(s, w, h, frame):
     return out
 
 
-def draw(img, s, w, h, push, f=0, W=W, H=H):
+def closer(view, box, z):
+    """Zoom a window in by z. The face stays exactly where it is on screen."""
+    x, y, cw, ch = view
+    cx, cy = (box[0] + box[2] / 2, box[1] + box[3] / 2) if box else (x + cw / 2, y + ch / 2)
+    k = 1 - 1 / z
+    return x + (min(max(cx, x), x + cw) - x) * k, y + (min(max(cy, y), y + ch) - y) * k, cw / z, ch / z
+
+
+def draw(img, s, w, h, push, f=0, W=W, H=H, near=1.0):
     if s["mode"] == "fit":
         small = cv2.resize(img, (max(8, W // 20), max(8, H // 20)), interpolation=cv2.INTER_AREA)
         canvas = (cv2.resize(cv2.GaussianBlur(small, (0, 0), 5), (W, H), interpolation=cv2.INTER_CUBIC) * .45).astype(np.uint8)
     else:
         canvas = np.empty((H, W, 3), np.uint8)
-    for (x, y, cw, ch), (ox, oy, ow, oh) in views(s, w, h, W, H):
+    for i, ((x, y, cw, ch), (ox, oy, ow, oh)) in enumerate(views(s, w, h, W, H)):
+        box = s["boxes"][i if s["mode"] == "split" else 0] if s["boxes"] else None
         if s["mode"] == "follow":                             # a slow push-in keeps a still shot alive
             z = 1 + .035 * push
             if s.get("path") is not None:
                 lo, hi = s.get("limit", (0, w - cw))
-                x = min(max(lo, float(s["path"][min(f, len(s["path"]) - 1)]) - cw / 2), hi)
+                mid = float(s["path"][min(f, len(s["path"]) - 1)])
+                x = min(max(lo, mid - cw / 2), hi)
+                box = [mid - box[2] / 2, *box[1:]] if box else None
             x, y, cw, ch = x + cw * (1 - 1 / z) / 2, y + ch * (1 - 1 / z) * .4, cw / z, ch / z
+        if near > 1:
+            x, y, cw, ch = closer((x, y, cw, ch), box, near)
         m = np.float32([[ow / cw, 0, -x * ow / cw], [0, oh / ch, -y * oh / ch]])
         big = cw > ow * 1.3
         part = cv2.resize(img[int(y):int(y + ch), int(x):int(x + cw)], (ow, oh), interpolation=cv2.INTER_AREA) if big else \
@@ -269,6 +283,13 @@ def draw(img, s, w, h, push, f=0, W=W, H=H):
         else:
             canvas[H // 2 - 3:H // 2 + 3] = (18, 18, 18)
     return canvas
+
+
+def soften(pic, k):
+    """Blur and darken the speaker so that what is in front stands out. k goes from 0 (sharp) to 1."""
+    h, w = pic.shape[:2]
+    small = cv2.GaussianBlur(cv2.resize(pic, (w // 8, h // 8), interpolation=cv2.INTER_AREA), (0, 0), 3)
+    return cv2.addWeighted(pic, 1 - k, cv2.resize(small, (w, h), interpolation=cv2.INTER_CUBIC), .8 * k, 0)
 
 
 def panel_logo(p):
@@ -299,18 +320,25 @@ def base(p, src, out):
     i = probe(src)
     w, h = i["width"], i["height"]
     frame = fx, fy, fw, fh = frame_of(p["spec"])
-    panel = fh < H
-    logo = panel_logo(p) if panel else []
+    boxed = fh < H                                              # the video has a frame around it
+    logo = panel_logo(p) if p["spec"].get("style") == "panel" else []
     sp = spans(src, w, h, p["spec"].get("layout", "auto"), fw, fh)
     mark = logo_box(p, w, h)
     for s in sp if mark else []:
         if s["mode"] == "follow" and s["boxes"]:
             avoid(s, w, h, fw / fh, mark)
     total = round(p["total"] * FPS)
+    zooms = [(a["t"], a["end"], a["to"], a["speed"]) for a in p["anims"] if a["kind"] == "zoom"]
+    blurs = [(a["t"], a["end"]) for a in p["anims"] if a.get("blur")]
+    for s in sp:
+        s["zooms"], s["blurs"] = zooms, blurs
+    soft = max([z[2] * r[2] / v[2] for z in zooms for s in sp if s["f0"] / FPS < z[1] and s["f1"] / FPS > z[0] for v, r in views(s, w, h, fw, fh)] or [0])
+    if soft > 2.6:
+        warn(f"The zoom stretches the picture to {soft:.1f} times its real size, so it will look soft. Use a smaller to:, or the panel style.")
     clips = []
     for a in (x for x in p["anims"] if x["kind"] == "clip"):
         # 'window' keeps the speaker on screen; 'full' covers the picture while the voice carries on
-        size = (fw, fh) if panel or a.get("show", "full") == "full" else (880, 495)
+        size = (fw, fh) if boxed or a.get("show", "full") == "full" else (880, 495)
         vf = f"trim=start={float(a.get('start', 0))},setpts=PTS-STARTPTS,fps={FPS},scale={size[0]}:{size[1]}:force_original_aspect_ratio=increase,crop={size[0]}:{size[1]},"
         clips.append((round(a["t"] * FPS), round(a["end"] * FPS), size, frames(a["path"], *size, vf), a))
     enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS),
@@ -323,7 +351,10 @@ def base(p, src, out):
         while j + 1 < len(sp) and n >= sp[j]["f1"]:
             j += 1
         s = sp[j]
-        pic = draw(img, s, w, h, (n - s["f0"]) / max(90, s["f1"] - s["f0"]), n - s["f0"], fw, fh)
+        pic = draw(img, s, w, h, (n - s["f0"]) / max(90, s["f1"] - s["f0"]), n - s["f0"], fw, fh, zoom_at(n / FPS, zooms))
+        k = max([min(1, (n / FPS - a) / .25, (b - n / FPS) / .25) for a, b in blurs] or [0])
+        if k > 0:
+            pic = soften(pic, k)
         for f0, f1, size, it, a in clips:
             if f0 <= n < f1:
                 c = next(it, None)
@@ -336,7 +367,7 @@ def base(p, src, out):
                     y = a["y"] = a.get("y") or 875
                     pic[y - 6:y + size[1] + 6, 94:94 + size[0] + 12] = 255
                     pic[y:y + size[1], 100:100 + size[0]] = c
-        if panel:
+        if boxed:
             full = np.zeros((H, W, 3), np.uint8)
             full[fy:fy + fh, fx:fx + fw] = pic
             for f0, f1, it in logo:

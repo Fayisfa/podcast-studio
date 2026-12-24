@@ -3,7 +3,7 @@
 Captions are in English. The separate app is on hold: see APP-PLAN.md.
 
 ## Version 1 (this repository)
-One reel at a time: `/setup`, `/moments`, `/reel`, `/brand`. Four types: animated, footage, mixed, clean.
+One reel at a time: `/setup`, `/moments`, `/reel`, `/brand`. Six types: animated, footage, mixed, clean, spotlight, trailer.
 
 ## Version 2
 - Several reels in one go, episode trailers, post text and cover designs

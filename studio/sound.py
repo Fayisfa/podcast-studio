@@ -5,7 +5,7 @@ from .util import *
 
 SR = 48000
 CUE = {"title": "hit", "number": "hit", "keyword": "pop", "name": "swoosh", "quote": "swoosh", "list": "pop", "image": "swoosh",
-       "flow": "pop", "compare": "swoosh", "definition": "swoosh", "clip": "swoosh", "scene": "swoosh"}
+       "flow": "pop", "compare": "swoosh", "definition": "swoosh", "clip": "swoosh", "scene": "swoosh", "words": "hit", "float": "pop", "doodle": "pop", "zoom": "swoosh"}
 LEVEL = {"tick": .13, "error": .16, "success": .16}
 
 
@@ -53,7 +53,8 @@ def mix(p, src, out):
         f.append("[m0][key]sidechaincompress=threshold=0.03:ratio=5:attack=40:release=450[music]")
         tags.append("[music]"); k += 1
     if b.get("sound_effects", True) and p["spec"].get("sound_effects", True):
-        hits = [(a["t"], CUE[a["kind"]]) for a in p["anims"]] + [h for a in p["anims"] for h in a.get("sounds", []) if h[1] != "none"]
+        hits = [(a["t"], a.get("sound") or ("none" if a.get("speed") == "slow" else CUE[a["kind"]])) for a in p["anims"]]
+        hits = [h for h in hits + [h for a in p["anims"] for h in a.get("sounds", [])] if h[1] != "none"]
         hits += [(p["speech"] + .5 + .35 * i, "pop") for i in range(len(p["end_lines"]))]
         for t, name in sorted(hits):
             ins += ["-i", d / f"{name}.wav"]

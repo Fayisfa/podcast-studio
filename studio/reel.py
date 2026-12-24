@@ -1,17 +1,23 @@
 """The reel recipe (reel.yaml): creating it, checking it, and working out what happens when."""
 import difflib, hashlib, json, re, shutil
 from pathlib import Path
+from . import overlay
 from .util import *
 from .prepare import prepare, sentences
 
-TYPES = {"animated", "footage", "mixed", "clean"}
+# type -> the settings a new reel of that type starts with
+TYPES = {"animated": {}, "footage": {}, "mixed": {}, "clean": {},
+         "spotlight": {"style": "full", "channel_name": True, "progress_bar": False},
+         "trailer": {"style": "square", "trim_pauses": .4, "progress_bar": False}}
 LAYOUTS = {"auto", "follow", "split", "fit"}
 # animation -> (needed fields, default seconds on screen)
 KINDS = {"title": (["text"], 3), "name": (["text"], 3.5), "number": (["value"], 2.6), "keyword": (["text"], 1.8),
          "quote": (["text"], 3.5), "list": (["items"], 4.5), "image": (["file"], 3), "flow": (["items"], 4.5),
-         "compare": (["left", "right"], 4), "definition": (["term", "text"], 4), "clip": (["file"], 3), "scene": (["file"], 8)}
-STYLES = {"full", "panel"}
-# in the panel style these take over the picture while the voice carries on
+         "compare": (["left", "right"], 4), "definition": (["term", "text"], 4), "clip": (["file"], 3), "scene": (["file"], 8),
+         "words": (["lines"], 3), "float": (["file"], 3), "doodle": (["draw"], 3), "zoom": ([], 2.5)}
+OVER = {"float", "doodle"}          # these can share the screen with anything
+STYLES = set(FRAMES)
+# in the panel and square styles these take over the picture while the voice carries on
 STAGE = {"scene", "number", "quote", "list", "image", "flow", "compare", "definition", "clip"}
 SOUNDS = {"pop", "tick", "swoosh", "hit", "error", "success", "none"}
 FILLERS = {"um", "uh", "umm", "uhh", "erm", "hmm"}
@@ -33,7 +39,7 @@ def reel_dir(video, name):
     return ROOT / "reels" / slug(video) / slug(name)
 
 
-def new(video, rng, name=None, kind="mixed", exact=False, style="full"):
+def new(video, rng, name=None, kind="mixed", exact=False, style=None):
     meta, tr, _ = prepare(video)
     dur = meta["duration"]
     segs = []
@@ -45,10 +51,10 @@ def new(video, rng, name=None, kind="mixed", exact=False, style="full"):
         if abs(a2 - a) > .3 or abs(b2 - b) > .3:
             print(f"Moved {clock(a)}-{clock(b)} to {clock(a2)}-{clock(b2)} so it starts and ends on whole sentences.")
         segs.append({"from": round(max(0, a2 - .08), 2), "to": round(min(dur, b2 + .15), 2)})
-    if style not in STYLES:
-        fail(f"Style must be one of: {', '.join(sorted(STYLES))}")
     if kind not in TYPES:
         fail(f"Reel type must be one of: {', '.join(sorted(TYPES))}")
+    if style and style not in STYLES:
+        fail(f"Style must be one of: {', '.join(sorted(STYLES))}")
     stem = Path(meta["video_path"]).stem
     base = ROOT / "reels" / slug(stem)
     if not name:
@@ -61,10 +67,10 @@ def new(video, rng, name=None, kind="mixed", exact=False, style="full"):
         fail(f"{d.relative_to(ROOT)} already exists. Change its reel.yaml, or pick another name.")
     (d / "versions").mkdir(parents=True)
     save_yaml(d / "reel.yaml", {
-        "video": meta["video_path"], "type": kind, "style": style, "headline": [], "segments": segs, "layout": "auto",
+        "video": meta["video_path"], "type": kind, "style": "full", "headline": [], "segments": segs, "layout": "auto",
         "trim_pauses": .7, "remove_fillers": True,
         "captions": {"show": True, "fixes": {}}, "animations": [],
-        "music": None, "progress_bar": True, "end_card": True})
+        "music": None, "progress_bar": True, "end_card": True} | TYPES[kind] | ({"style": style} if style else {}))
     total = sum(s["to"] - s["from"] for s in segs)
     print(f"Created {(d / 'reel.yaml').relative_to(ROOT)}  ({total:.0f} seconds)")
     if total > 90:
@@ -192,6 +198,7 @@ def plan(d):
         fail("Nobody speaks in this part of the video.")
     speech = round(sum(y - x for x, y in keeps), 4)
     words = [w | {"b": min(w["b"], speech)} for w in words]
+    joins = [sum(y - x for x, y in keep_ranges(spec | {"segments": spec["segments"][:i]}, tr)) for i in range(1, len(spec["segments"]))]
     anims, credits = [], load_yaml(ROOT / "assets/clips/credits.yaml") if (ROOT / "assets/clips/credits.yaml").exists() else {}
     for n, raw in enumerate(spec.get("animations") or [], 1):
         x = dict(raw)
@@ -215,12 +222,24 @@ def plan(d):
         x["end"] = min(speech, x["t"] + float(x.get("hold", KINDS[k][1])))
         if x.get("until"):
             x["end"] = locate(x["until"], words, 1, x["t"] + .3)
+        if k in OVER | {"words", "zoom"}:
+            overlay.check(n, x)
+        if k == "words":
+            overlay.timing(n, x, words, speech, locate)
+        if x.get("hold") is None and not x.get("until") and k not in ("title", "scene", "clip"):
+            # what belongs to one moment doesn't hang over the next one
+            seen = max([w["t"] for row in x["lines"] for w in row]) + .3 if k == "words" else x["t"] + .8
+            x["end"] = min([x["end"]] + [max(j, seen) for j in joins if j > seen - .5][:1])
+        if x.get("blur") and k in ("clip", "scene", "zoom"):
+            fail(f"Animation {n}: blur: does nothing on a {k}. Put it on the words, picture or doodle in front of the speaker.")
+        if x.get("sound", "none") not in SOUNDS:
+            fail(f"Animation {n}: sound '{x['sound']}' must be one of {', '.join(sorted(SOUNDS))}.")
         if k == "scene":
             scene(x, n, d, words, spec, b)
-        if k in ("image", "clip"):
-            x["path"] = str(inside(ROOT / "assets" / ("images" if k == "image" else "clips"), x["file"]))
+        if k in ("image", "float", "clip"):
+            x["path"] = str(inside(ROOT / "assets" / ("clips" if k == "clip" else "images"), x["file"]))
             if not Path(x["path"]).is_file():
-                fail(f"Animation {n}: {x['file']} is not in assets/{'images' if k == 'image' else 'clips'}/.")
+                fail(f"Animation {n}: {x['file']} is not in assets/{'clips' if k == 'clip' else 'images'}/.")
             if k == "clip":
                 ci = probe(x["path"])
                 if not ci["video"]:
@@ -233,7 +252,8 @@ def plan(d):
                     warn(f"No source or licence recorded for {x['file']}. Add it with ./bin/studio add-clip.")
         anims.append(x)
     anims.sort(key=lambda x: x["t"])
-    for group in ([x for x in anims if x["kind"] == "clip"], [x for x in anims if x["kind"] != "clip"]):
+    for group in ([x for x in anims if x["kind"] == "clip"], [x for x in anims if x["kind"] == "zoom"],
+                  [x for x in anims if x["kind"] not in OVER | {"clip", "zoom"}]):
         for p, q in zip(group, group[1:]):                  # one thing at a time in the same place
             if q["t"] < p["end"]:
                 p["end"] = max(p["t"] + .8, q["t"] - .05)
@@ -249,12 +269,22 @@ def plan(d):
     has = {x["kind"] for x in anims}
     if kind == "footage" and "clip" not in has:
         warn("This is a footage reel but it has no 'clip' yet.")
-    if kind == "animated" and not has - {"clip", "title", "name"}:
+    if kind == "animated" and not has - {"clip", "title", "name", "zoom"}:
         warn("This is an animated reel but it has no graphics yet.")
-    if kind == "clean" and has - {"title", "name"}:
+    if kind == "clean" and has - {"title", "name", "zoom"}:
         warn("This is a clean reel but it has graphics or clips.")
-    if len(anims) > speech / 4 + 1:
-        warn(f"{len(anims)} effects in {speech:.0f}s is busy. Consider removing some.")
+    if kind == "spotlight" and not has & {"words", "float"}:
+        warn("This is a spotlight reel but it has no big words or floating pictures yet.")
+    if kind == "trailer" and "words" not in has:
+        warn("This is a trailer but it has no big words yet.")
+    if kind == "trailer" and len(spec["segments"]) < 3:
+        warn("A trailer usually joins three or more short moments.")
+    main = [x for x in anims if x["kind"] not in OVER | {"zoom"}]
+    if len(main) > speech / 4 + 1:
+        warn(f"{len(main)} effects in {speech:.0f}s is busy. Consider removing some.")
+    over = [x for x in anims if x["kind"] in OVER]
+    if any(sum(y["t"] <= x["t"] < y["end"] for y in over) > 4 for x in over):
+        warn("More than four pictures or doodles are on screen at once. Consider removing some.")
     card = spec.get("end_card", True)
     if not isinstance(card, (bool, dict)) and card is not None:
         fail("end_card: must be true, false, or have lines: under it.")
@@ -288,7 +318,7 @@ def scene(x, n, d, words, spec, b):
             fail(f"Animation {n}: sound '{s}' must be one of {', '.join(sorted(SOUNDS))}.")
         x["sounds"].append((t, s))
     _, _, w, h = frame_of(spec)
-    x["size"] = {"W": w, "H": h, "safe": 595 if h < H else 1340}
+    x["size"] = {"W": w, "H": h, "safe": {"full": 1340, "panel": 595, "square": 800}[spec.get("style") or "full"]}
     run(["node", ROOT / "studio/try_scene.js", f, json.dumps(x["size"] | {"cues": x["cue_t"], "dur": x["end"] - x["t"], "colors": b["colors"]})])
 
 

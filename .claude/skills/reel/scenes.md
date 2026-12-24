@@ -30,7 +30,7 @@ function draw(g, t, c, k) {        // g: canvas, t: seconds since the scene bega
 
 ## Rules
 - Draw only from `t` and `c`. No random numbers, timers or saved state: frames are drawn in any order.
-- Size is `k.W` x `k.H`: 1080x800 in the panel style, 1080x1920 in full. Keep everything above `k.safe`, where captions begin.
+- Size is `k.W` x `k.H`: 1080x800 in the panel style, 1080x1152 in square, 1080x1920 in full. Keep everything above `k.safe`, where captions begin.
 - Show only what the speaker says. Text at least 40 px, few words, 3 to 7 moments per scene.
 - The scene is tried out before rendering, so mistakes are reported quickly.
 

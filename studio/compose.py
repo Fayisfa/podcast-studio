@@ -1,7 +1,8 @@
 """Captions and graphics, written as a web page that HyperFrames turns into video."""
 import html, json, os, re, shutil
 from fontTools.ttLib import TTFont
-from .reel import STAGE
+from . import overlay
+from .reel import OVER, STAGE
 from .util import *
 
 SAFE_TOP, SAFE_BOTTOM = 230, 1560      # Instagram, TikTok and Shorts put their own buttons outside this
@@ -34,6 +35,18 @@ def groups(words, cfg, exact, phrases=False):
     return res
 
 
+def captions(words, cfg, exact, phrases, big):
+    """Captions for everything except the stretches where big words take their place."""
+    out, last = [], 0
+    for a, b in sorted((x["t"], x["end"]) for x in big) + [(1e9, 1e9)]:
+        # a sentence that begins just before the big words leave is shown whole, a moment late
+        new = [w["a"] for v, w in zip(words, words[1:]) if max(last - 1.2, 0) < w["a"] < last and re.search(r"[.?!]$", v["w"])]
+        part = [w | {"a": max(w["a"], last), "b": max(w["b"], last + .1)} for w in words if (new or [last])[-1] - .01 <= w["a"] < a - .01]
+        out += [(g, t0, min(t1, a)) for g, t0, t1 in groups(part, cfg, exact, phrases)]
+        last = b
+    return out
+
+
 def covered(top, height, t0, t1, spans, clips):
     """How much of a face a band would cover between two times (0 = clear)."""
     worst = 0
@@ -42,7 +55,7 @@ def covered(top, height, t0, t1, spans, clips):
             continue
         if any(c["t"] <= max(t0, s["f0"] / FPS) and c["end"] >= min(t1, s["f1"] / FPS) and c.get("show", "full") == "full" for c in clips):
             continue
-        for _, y, _, h in s["faces"]:
+        for _, y, _, h in overlay.faces_during([s], t0, t1):
             worst = max(worst, (min(top + height, y + h) - max(top, y)) / max(1, h))
     for c in clips:
         if c.get("show", "full") != "full" and c["t"] < t1 and c["end"] > t0:
@@ -92,9 +105,9 @@ def card(a, i, d, bdir):
         return f'<div class="card pic"><img src="img{i}{ext}">{cap}</div>'
 
 
-def height(a, panel=False):
+def height(a, boxed=False):
     k = a["kind"]
-    if panel and k == "flow":
+    if boxed and k == "flow":
         return 200
     if k == "list":
         return 90 + 92 * len(a["items"]) + (80 if a.get("title") else 0)
@@ -110,7 +123,7 @@ CSS = """
 #root{position:relative;width:1080px;height:1920px;overflow:hidden;font-family:Reg,sans-serif;color:var(--light)}
 #base{position:absolute;inset:0;width:1080px;height:1920px}
 .a{position:absolute;left:70px;width:940px;display:flex;justify-content:center;opacity:0}
-.cap{position:absolute;left:60px;width:960px;text-align:center;font-family:Bold;line-height:1.12;color:#fff;opacity:0;
+.cap{position:absolute;left:60px;width:960px;text-align:center;font-family:Bold,Other;line-height:1.12;color:#fff;opacity:0;
  text-shadow:0 0 14px rgba(0,0,0,.75),0 4px 10px rgba(0,0,0,.8);-webkit-text-stroke:10px rgba(0,0,0,.72);paint-order:stroke fill}
 .cap span{display:inline-block;margin:0 .13em}
 .card{background:var(--dark);border-radius:36px;padding:38px 46px;max-width:940px;box-shadow:0 18px 60px rgba(0,0,0,.45);font-size:50px;line-height:1.22}
@@ -139,6 +152,8 @@ CSS = """
 .hl{font-family:Bold;line-height:1;text-transform:uppercase;white-space:nowrap;padding:.04em .2em .08em;margin-bottom:8px}
 .inband .flow{flex-direction:row;gap:14px}.inband .step{font-size:42px;padding:26px 24px}.inband .arrow{transform:rotate(-90deg);line-height:1}
 .inband .card,.inband .l{box-shadow:0 0 0 4px rgba(255,255,255,.22)}
+#mark{position:absolute;right:56px;top:226px;height:114px;max-width:480px;object-fit:contain;object-position:right center}
+#handle{position:absolute;left:0;top:1590px;width:1080px;text-align:center;font-size:40px;color:#fff;opacity:.9;text-shadow:0 2px 8px rgba(0,0,0,.8)}
 #bar{position:absolute;left:0;top:0;height:10px;width:1080px;background:var(--accent);transform-origin:0 0}
 #end{position:absolute;inset:0;background:var(--dark);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:60px;opacity:0}#end .el{padding:.12em .4em;line-height:1.1;font-size:64px;text-transform:uppercase;max-width:980px}#end .els{display:flex;flex-direction:column;align-items:center;gap:22px;padding:0}#end .els .last{font-family:Reg;font-size:50px;text-transform:none}
 #end img{width:760px}#end div{font-family:Bold;font-size:60px;text-align:center;padding:0 90px}
@@ -152,15 +167,19 @@ def text_width(s, font):
     return sum(w[cmap.get(ord(c), ".notdef")][0] for c in s) / f["head"].unitsPerEm
 
 
+def brand_art(name, key, bdir):
+    """Copy one of the show's own pictures in, and return its new name."""
+    f = inside(ROOT / "brand", name)
+    if not f.is_file():
+        fail(f"The picture {name} is not in brand/. Add it there, or change its name in brand.yaml.")
+    shutil.copy(f, bdir / f"{key}{f.suffix}")
+    return f"{key}{f.suffix}"
+
+
 def panels(p, bdir, tl):
     """The logo panel above the video and the big headline below it."""
     b, pn = p["brand"], p["brand"].get("panel") or {}
-    def art(name, key):
-        f = inside(ROOT / "brand", name)
-        if not f.is_file():
-            fail(f"The panel picture {name} is not in brand/.")
-        shutil.copy(f, bdir / f"{key}{f.suffix}")
-        return f"{key}{f.suffix}"
+    art = lambda name, key: brand_art(name, key, bdir)
     grid, bg = "grid", ""
     if pn.get("background_image"):
         grid, bg = "", f"background-image:url({art(pn['background_image'], 'panelbg')})"
@@ -196,12 +215,19 @@ def build(p, spans, bdir):
     size = int(cc.get("size", 72)) if p["exact_words"] else int(cc.get("size", 72)) * .8
     show = (sp.get("captions") or {}).get("show", True)
     caps = []
-    panel = sp.get("style") == "panel"
+    panel, square = sp.get("style") == "panel", sp.get("style") == "square"
     bx, by, bw, bh = frame_of(sp)
+    boxed, room = bh < H, 640 if panel else 800                # room: what is left above the captions
     stages = []
     if panel:
         body += panels(p, bdir, tl)
-    for i, (g, t0, t1) in enumerate(groups(p["words"], cc, p["exact_words"], panel) if show else []):
+    if square:
+        size *= .75 if p["exact_words"] else .95
+        body.append(f'<img id="mark" src="{brand_art(b["logo"], "mark", bdir)}">')
+    if boxed:
+        clips = [x | {"show": "full"} for x in clips]          # a clip always fills the frame
+    big = [a for a in p["anims"] if a["kind"] == "words"]
+    for i, (g, t0, t1) in enumerate(captions(p["words"], cc, p["exact_words"], panel, big) if show else []):
         if panel:
             two = len(" ".join(w["w"] for w in g)) > 42
             y = by + bh - 26 - (126 if two else 63)
@@ -209,7 +235,7 @@ def build(p, spans, bdir):
             stages.append(f'<div class="pcap" id="c{i}" style="top:{y}px"><span>{esc(" ".join(w["w"] for w in g))}</span></div>')
             tl.append(f'on("#c{i}",{t0:.3f},{t1:.3f});')
             continue
-        y = place([1390, 1240, 890], 180, t0, t1, spans, clips)
+        y = place([by + 830, by + bh - 150, by + 30] if square else [1390, 1240, 890], 120 if square else 180, t0, t1, spans, clips)
         caps.append((y, t0, t1))
         ws = "".join(f'<span id="w{i}_{j}">{esc(w["w"].upper() if cc.get("uppercase") else w["w"])}</span>' for j, w in enumerate(g))
         body.append(f'<div class="cap" id="c{i}" style="top:{y}px;font-size:{size}px">{ws}</div>')
@@ -218,36 +244,74 @@ def build(p, spans, bdir):
             for j, w in enumerate(g):
                 e = g[j + 1]["a"] if j + 1 < len(g) else t1
                 tl.append(f'hot("#w{i}_{j}",{w["a"]:.3f},{e:.3f});')
-    for i, a in enumerate(x for x in p["anims"] if x["kind"] != "clip"):
+    area, taken, floats = (bx, by, bw, bh), [], []
+    taken += [((60, y, 960, 130), t0, t1) for y, t0, t1 in caps]
+    for i, a in enumerate(x for x in p["anims"] if x["kind"] not in ("clip", "zoom")):
+        if a["kind"] in OVER:
+            floats.append((i, a))
+            continue
+        if a["kind"] == "words":
+            faces = overlay.faces_during(spans, a["t"], a["end"])
+            side, box, most = overlay.region(a, faces, area, inside(ROOT / "brand/fonts", f["bold"]))
+            sx, sy, sw, sh, paint = overlay.shade(side, box, area, c["dark"])
+            hide = overlay.hidden(box, faces)
+            if hide > .25:
+                warn(f"The big words at {a['t']:.1f}s cover part of a face. Try fewer words, or place: {'low' if side != 'low' else 'left'}.")
+            info.append({"kind": "words", "t": round(a["t"], 2), "end": round(a["end"], 2), "y": box[1], "face_covered": round(hide, 2)})
+            body += [f'<div class="shade" id="d{i}" style="left:{sx}px;top:{sy}px;width:{sw}px;height:{sh}px;background:{paint}"></div>', overlay.lines_html(i, a, box, side)]
+            at = [round(max(0, w["t"] - a["t"]), 3) for row in a["lines"] for w in row]
+            tl.append(f'say("#a{i}","#d{i}",{a["t"]:.3f},{a["end"]:.3f},{json.dumps(at)},{box[2]},{box[3]},{most});')
+            taken.append((box, a["t"], a["end"]))
+            continue
         if a["kind"] == "scene":
             body.insert(0, f'<div class="stage" id="a{i}" style="left:{bx}px;top:{by}px;width:{bw}px;height:{bh}px"><canvas id="cv{i}" width="{bw}" height="{bh}"></canvas></div>')
             tl.append(f'on("#a{i}",{a["t"]:.3f},{a["end"]:.3f});scene("#cv{i}",{json.dumps(a["size"])},{json.dumps(a["cue_t"])},{a["t"]:.3f},{a["end"]:.3f},(()=>{{{open(a["path"]).read()}\n;return draw}})());')
             info.append({"kind": "scene", "t": round(a["t"], 2), "end": round(a["end"], 2), "y": by, "face_covered": 0})
             continue
-        h = height(a, panel)
+        h = height(a, boxed)
         floor = min([y for y, t0, t1 in caps if t0 < a["end"] and t1 > a["t"]] or [SAFE_BOTTOM]) - 24
         opts = [y for y in ([SAFE_TOP] if a["kind"] == "title" else []) + [floor - h, 940, SAFE_TOP] if SAFE_TOP <= y <= floor - h] or [SAFE_TOP]
-        if panel:
+        if boxed:
             if a["kind"] in STAGE:                              # the graphic takes over the picture
-                if h > 620:
-                    fail(f"The {a['kind']} at {a['t']:.1f}s is too tall for the panel style. Use fewer items.")
+                if h > room - 20:
+                    fail(f"The {a['kind']} at {a['t']:.1f}s is too tall for the {sp['style']} style. Use fewer items.")
                 body.append(f'<div class="stage" id="s{i}" style="left:{bx}px;top:{by}px;width:{bw}px;height:{bh}px"></div>')
                 tl.append(f'on("#s{i}",{a["t"]:.3f},{a["end"]:.3f});')
-                opts = [by + max(16, (640 - h) // 2)]
+                opts = [by + max(16, (room - h) // 2)]
+            elif square:
+                low = by + bh - h - 24                          # a name tag goes under the captions when there is room
+                under = a["kind"] == "name" and all(cy + 125 <= low for cy, t0, t1 in caps if t0 < a["end"] and t1 > a["t"])
+                opts = [y for y in ([low] if under else []) + [min(floor, by + bh) - h, by + 24] if y >= by + 16]
             else:
                 opts = [max(by + 16, min(floor, by + bh - 110) - h)]
-        y = place(opts, h, a["t"], a["end"], [] if panel and a["kind"] in STAGE else spans, clips)
-        hide = 0 if panel and a["kind"] in STAGE else covered(y, h, a["t"], a["end"], spans, clips)
+        y = place(opts, h, a["t"], a["end"], [] if boxed and a["kind"] in STAGE else spans, clips)
+        hide = 0 if boxed and a["kind"] in STAGE else covered(y, h, a["t"], a["end"], spans, clips)
         if hide > .25:
             warn(f"'{a['kind']}' at {a['t']:.1f}s covers part of a face. Try a shorter one, or another moment.")
         info.append({"kind": a["kind"], "t": round(a["t"], 2), "end": round(a["end"], 2), "y": y, "face_covered": round(hide, 2)})
-        body.append(f'<div class="a{" inband" if panel else ""}" id="a{i}" style="top:{y}px;height:{h}px;align-items:center">{card(a, i, h, bdir)}</div>')
+        taken.append(((70, y, 940, h), a["t"], a["end"]))
+        body.append(f'<div class="a{" inband" if boxed else ""}" id="a{i}" style="top:{y}px;height:{h}px;align-items:center">{card(a, i, h, bdir)}</div>')
         tl.append(f'pop("#a{i}",{a["t"]:.3f},{a["end"]:.3f});')
         if a["kind"] in ("list", "flow", "compare"):
             tl.append(f'each("#a{i} .it",{a["t"]:.3f},{min(.25 if a["kind"] == "compare" else .55, (a["end"] - a["t"]) * .5 / max(1, len(a.get("items", [1, 2])))):.3f});')
         if a.get("count"):
             tl.append(f'count("#a{i} .val",{json.dumps(a["count"])},{a["t"]:.3f});')
     body += stages
+    for i, a in floats:                                         # last, so they can keep clear of everything else
+        side = overlay.SIZES[a["size"]] * (.72 if panel else .85 if square else 1) * (1.3 if a.get("blur") else 1)
+        art, shape = (overlay.doodle_svg(a), 1) if a["kind"] == "doodle" else overlay.picture(i, a, bdir)
+        w, h = round(side * min(1, shape)), round(side / max(1, shape))
+        faces = overlay.faces_during(spans, a["t"], a["end"])
+        x, y = overlay.spot(w, h, a["place"], faces, [b for b, t0, t1 in taken if t0 < a["end"] and t1 > a["t"]], area)
+        taken.append(((x, y, w, h), a["t"], a["end"]))
+        hide = overlay.hidden((x, y, w, h), faces)
+        if hide > .25:
+            warn(f"The {'doodle' if a['kind'] == 'doodle' else 'picture'} at {a['t']:.1f}s covers part of a face. Try size: small, or another place:.")
+        info.append({"kind": a["kind"], "t": round(a["t"], 2), "end": round(a["end"], 2), "y": y, "face_covered": round(hide, 2)})
+        body.append(f'<div class="st{" glow" if a.get("glow") else ""}" id="a{i}" style="--hue:var(--{a["color"]});left:{x}px;top:{y}px;width:{w}px;height:{h}px">{art}</div>')
+        tl.append(f'stick("#a{i}",{a["t"]:.3f},{a["end"]:.3f},"{a["move"]}",{float(a.get("tilt", 0)):g},{i * 1.7 % 6.28:.2f});')
+    if sp.get("channel_name") and not boxed:
+        body.append(f'<div id="handle">{esc(b.get("handle") or b.get("name", ""))}</div>')
     if sp.get("progress_bar", True):
         body.append('<div id="bar"></div>')
         tl.append(f'tl.fromTo("#bar",{{scaleX:0}},{{scaleX:1,duration:{p["speech"]},ease:"none"}},0);')
@@ -266,10 +330,14 @@ def build(p, spans, bdir):
         else:
             body.append(f'<div id="end"><img src="logo{logo.suffix}"><div>{esc(text)}</div></div>')
         tl.append(f'tl.to("#end",{{opacity:1,duration:.25}},{p["speech"]});tl.fromTo("#end img",{{scale:.85}},{{scale:1,duration:.6,ease:"back.out(1.6)"}},{p["speech"]});')
+    other = f"url({'other' + Path(f['other']).suffix})" if f.get("other") else 'local("Baloo Chettan 2 ExtraBold")'
+    if f.get("other"):
+        shutil.copy(inside(ROOT / "brand/fonts", f["other"]), bdir / f"other{Path(f['other']).suffix}")
+    faces_css = f"@font-face{{font-family:Other;src:{other}}}"   # for alphabets the show's own font doesn't have
     vars_ = ";".join(f"--{k}:{v}" for k, v in c.items()) + f";--panel:{(b.get('panel') or {}).get('background', c['dark'])}"
-    (bdir / "index.html").write_text(f"""<!DOCTYPE html><html><head><meta charset="utf-8"><style>:root{{{vars_}}}{CSS}</style><script src="gsap.min.js"></script><script src="kit.js"></script></head><body>
+    (bdir / "index.html").write_text(f"""<!DOCTYPE html><html><head><meta charset="utf-8"><style>:root{{{vars_}}}{faces_css}{CSS}{overlay.CSS}</style><script src="gsap.min.js"></script><script src="kit.js"></script></head><body>
 <div id="root" data-composition-id="main" data-start="0" data-width="{W}" data-height="{H}" data-duration="{p['total']}" data-fps="{FPS}">
-<span id="fontload">A<i style="font-family:Reg">A</i></span>
+<span id="fontload">A<i style="font-family:Reg">A</i><i style="font-family:Other">Aഅअ</i></span>{overlay.DEFS if floats else ""}
 <video id="base" src="base.mp4" data-start="0" data-duration="{p['total']}" data-media-start="0" data-track-index="0" muted playsinline></video>
 {chr(10).join(body)}
 </div><script>
@@ -283,8 +351,9 @@ const scene=(s,z,cues,a,b,draw)=>{{const g=document.querySelector(s).getContext(
  tl.to(o,{{x:1,duration:b-a,ease:"none",onStart:go,onUpdate:go}},a)}};
 const each=(s,a,g)=>gsap.utils.toArray(s).forEach((e,i)=>tl.fromTo(e,{{opacity:0,x:-24}},{{opacity:1,x:0,duration:.25}},a+.12+i*g));
 const count=(s,[p,v,u,d,c],a)=>{{const o={{n:0}},e=document.querySelector(s);tl.to(o,{{n:v,duration:.8,ease:"power2.out",onUpdate:()=>{{e.textContent=p+(c?Number(o.n.toFixed(d)).toLocaleString("en-US"):o.n.toFixed(d))+u}}}},a)}};
+{overlay.JS if big or floats else ""}
 {chr(10).join(tl)}
-document.fonts.load("40px Bold");document.fonts.load("40px Reg");
+document.fonts.load("40px Bold");document.fonts.load("40px Reg");document.fonts.load("40px Other","അ").catch(()=>{{}});
 window.__timelines=window.__timelines||{{}};window.__timelines["main"]=tl;
 </script></body></html>""")
     return info

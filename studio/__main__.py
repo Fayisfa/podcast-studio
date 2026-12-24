@@ -65,7 +65,7 @@ def main():
     x = s.add_parser("transcript", help="show what is said, with times"); x.add_argument("video"); x.add_argument("--range"); x.add_argument("--find")
     x.add_argument("--translate", action="store_true"); x.set_defaults(f=transcript)
     x = s.add_parser("new", help="start a reel"); x.add_argument("video"); x.add_argument("range", nargs="+"); x.add_argument("--name")
-    x.add_argument("--type", default="mixed"); x.add_argument("--style", default="full"); x.add_argument("--exact", action="store_true", help="do not move to whole sentences")
+    x.add_argument("--type", default="mixed"); x.add_argument("--style", help="left out, the type decides"); x.add_argument("--exact", action="store_true", help="do not move to whole sentences")
     x.set_defaults(f=lambda a: reel.new(a.video, a.range, a.name, a.type, a.exact, a.style) and None)
     for n, fn, h in (("preview", make.preview, "quick low-resolution version"), ("final", make.final, "full quality, after the preview is approved")):
         x = s.add_parser(n, help=h); x.add_argument("reel"); x.set_defaults(f=lambda a, fn=fn: fn(reel.find_reel(a.reel)))

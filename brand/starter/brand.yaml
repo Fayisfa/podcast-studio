@@ -1,6 +1,7 @@
 # The look and voice of your show. Every reel uses this file.
 name: My Podcast
 logo: logo.png            # in brand/
+# handle: /mypodcast       channel name shown in spotlight reels. Left out, the name above is used
 language: auto            # auto, or the language spoken, like en, hi, ml. Set it if auto guesses wrong
 
 colors:
@@ -23,6 +24,7 @@ panel:
 fonts:
   bold: BricolageGrotesque-ExtraBold.ttf   # in brand/fonts/
   regular: BricolageGrotesque-Bold.ttf
+  # other: my-malayalam-font.ttf      for alphabets the fonts above don't have. Left out, the computer's own is used
 
 # If your episodes already have a logo in the picture, say where, in % of the picture, so reels don't slice it
 # video_logo: {left: 5, top: 80, right: 20, bottom: 92}
