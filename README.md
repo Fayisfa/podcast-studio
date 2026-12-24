@@ -23,6 +23,9 @@ In Claude, type `/brand` and give it your show's name, logo, colours, and any na
 3. Watch the preview and ask for changes in plain words.
 4. Say "final". The finished video, cover picture and subtitle file appear in `reels/ep012/`.
 
+## Finish an episode
+When you are done with an episode, type `/finish ep012`. It shows what will be kept and removed, and waits for your yes. The final reels, with their covers and subtitles, go to `finished/ep012/`. Everything else from that episode, including the original video, goes to the Trash. After that its reels can't be changed unless you put the original back and make them again.
+
 ## Types of reel
 | Type | What you see |
 |---|---|
@@ -45,9 +48,10 @@ If you `git pull` a newer version, run `./setup.sh --no-models` once. It adds an
 ## Folders
 | Folder | What goes in it |
 |---|---|
-| `originals/` | Full episodes. Never changed |
+| `originals/` | Full episodes. Never changed; only `/finish` removes them |
 | `references/` | Reels whose style you like |
-| `reels/` | Your finished reels |
+| `reels/` | Reels you are working on, and their final versions |
+| `finished/` | Final reels of episodes you have cleaned up with `/finish` |
 | `assets/clips/`, `images/`, `music/` | Real footage, pictures, music |
 | `brand/` | Logo, fonts, colours, caption style |
 | `work/` | Temporary files. Safe to delete |

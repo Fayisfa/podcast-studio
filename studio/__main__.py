@@ -1,6 +1,6 @@
 import argparse, shutil, sys
 try:
-    from . import make, reel
+    from . import finish, make, reel
     from .prepare import EXT, find_video, prepare, sentences
     from .util import *
 except ModuleNotFoundError as e:
@@ -73,6 +73,10 @@ def main():
     x.set_defaults(f=lambda a: reel.restore(reel.find_reel(a.reel), a.version))
     x = s.add_parser("add-clip", help="add real footage"); x.add_argument("file"); x.add_argument("--source", required=True)
     x.add_argument("--licence", required=True); x.add_argument("--shows", required=True, help="what is in the clip"); x.set_defaults(f=add_clip)
+    x = s.add_parser("finish", help="keep an episode's final reels, move the rest to the Trash"); x.add_argument("episode")
+    x.add_argument("--yes", metavar="CODE", help="the code shown with the list, after the user says yes")
+    x.add_argument("--drop-unfinished", action="store_true", help="also lose reels that have no final version")
+    x.set_defaults(f=lambda a: finish.finish(a.episode, a.yes, a.drop_unfinished))
     a = ap.parse_args()
     try:
         return a.f(a) or 0
