@@ -301,7 +301,7 @@ def panel_logo(p):
     v = inside(ROOT / "brand", name)
     if not v.is_file():
         fail(f"The logo animation {name} is not in brand/.")
-    d, t, out = min(12, probe(v)["duration"]), .2, []
+    d, t, out = min(12, probe(v)["duration"]), 0, []
     busy = [(a["t"], a["end"]) for a in p["anims"] if a["kind"] in STAGE]
     while t + d < p["speech"]:
         hit = [b for a, b in busy if a < t + d and b > t]
@@ -309,8 +309,9 @@ def panel_logo(p):
             t = max(hit) + .3
             continue
         vf = f"fps={FPS},scale={W}:{BAND[1]}:force_original_aspect_ratio=increase,crop={W}:{BAND[1]},"
-        out.append((round(t * FPS), round((t + d) * FPS), frames(v, W, BAND[1], vf)))
-        p["logo_times"].append((t, t + d))
+        f0, f1 = round(t * FPS), round((t + d) * FPS)
+        out.append((f0, f1, frames(v, W, BAND[1], vf)))
+        p["logo_times"].append(((f0 - .5) / FPS, (f1 - .5) / FPS))  # half a frame early, so the still logo swaps on exactly the same frame
         t += d + 14
     return out
 

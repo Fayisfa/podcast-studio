@@ -200,10 +200,13 @@ def panels(p, bdir, tl):
         if i < 4 and x:
             looks[i] = f"background:{x};color:{'#fff' if sum(int(x[j:j + 2], 16) * m for j, m in ((1, .3), (3, .59), (5, .11))) < 140 else '#15171C'}"
     rows = "".join(f'<div class="hl" style="font-size:{size}px;{looks[i]}">{esc(x)}</div>' for i, x in enumerate(heads))
-    tl += [f'on("#top",0,{p["total"]});']
-    for a, z in p.get("logo_times", []):
+    logos = p.get("logo_times", [])
+    first = logos[0][1] if logos and logos[0][0] <= 0 else 0           # an opening logo animation: the still logo waits for it
+    hide = ";opacity:0" if first else ""
+    tl += [f'on("#top",{first:.3f},{p["total"]});']
+    for a, z in logos[1 if first else 0:]:
         tl += [f'tl.set("#top",{{opacity:0}},{a:.3f});', f'tl.set("#top",{{opacity:1}},{z:.3f});']
-    return [f'<div class="panel {grid}" id="top" style="{bg}">{top}</div>', f'<div class="panel {grid}" id="low" style="{bg}">{rows}</div>']
+    return [f'<div class="panel {grid}" id="top" style="{bg}{hide}">{top}</div>', f'<div class="panel {grid}" id="low" style="{bg}">{rows}</div>']
 
 
 def build(p, spans, bdir):

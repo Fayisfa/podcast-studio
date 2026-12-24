@@ -236,5 +236,18 @@ class InAReel(unittest.TestCase):
             self.plan(Path(t), [{"kind": "doodle", "draw": "coin", "at": 1, "sound": "bang"}])
 
 
+class LogoAnimation(unittest.TestCase):
+    def test_still_logo_swaps_on_the_same_frame(self):
+        for d in (9.013, 9.5167, 9.98):
+            p = {"brand": {"panel": {"logo_video": "x.mp4"}}, "anims": [], "speech": 70}
+            with mock.patch.object(reframe, "inside", lambda *a: FONT), mock.patch.object(reframe, "probe", lambda v: {"duration": d}), \
+                 mock.patch.object(reframe, "frames", lambda *a: None):
+                plays = reframe.panel_logo(p)
+            self.assertGreater(len(plays), 1)
+            for (f0, f1, _), (a, z) in zip(plays, p["logo_times"]):
+                for frame, change in ((f0, round(a, 3)), (f1, round(z, 3))):
+                    self.assertTrue((frame - 1) / FPS < change < max(frame / FPS, .001))
+
+
 if __name__ == "__main__":
     unittest.main()
