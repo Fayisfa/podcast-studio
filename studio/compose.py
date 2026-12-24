@@ -9,6 +9,9 @@ SAFE_TOP, SAFE_BOTTOM = 230, 1560      # Instagram, TikTok and Shorts put their 
 HEIGHT = {"title": 270, "name": 160, "number": 360, "keyword": 190, "quote": 380, "image": 470, "compare": 360, "definition": 350}
 
 
+PLAY = '<svg viewBox="0 0 94 67"><rect width="94" height="67" rx="17" fill="#ff0033"/><path d="M36 18L64 33.5L36 49Z" fill="#fff"/></svg>'
+
+
 def esc(s):
     return html.escape(str(s))
 
@@ -17,7 +20,7 @@ def groups(words, cfg, exact, phrases=False):
     """Captions: a few big words at a time, or (phrases) a calm line or two."""
     out, cur = [], []
     limit = 12 if phrases else int(cfg.get("max_words", 4)) + (0 if exact else 3)
-    width = 58 if phrases else 24 if exact else 44
+    width = int(cfg.get("width") or 58) if phrases else 24 if exact else 44
     for i, w in enumerate(words):
         cur.append(w)
         nxt = words[i + 1] if i + 1 < len(words) else None
@@ -156,6 +159,7 @@ CSS = """
 #handle{position:absolute;left:0;top:1590px;width:1080px;text-align:center;font-size:40px;color:#fff;opacity:.9;text-shadow:0 2px 8px rgba(0,0,0,.8)}
 #bar{position:absolute;left:0;top:0;height:10px;width:1080px;background:var(--accent);transform-origin:0 0}
 #end{position:absolute;inset:0;background:var(--dark);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:60px;opacity:0}#end .el{padding:.12em .4em;line-height:1.1;font-size:64px;text-transform:uppercase;max-width:980px}#end .els{display:flex;flex-direction:column;align-items:center;gap:22px;padding:0}#end .els .last{font-family:Reg;font-size:50px;text-transform:none}
+#end.top{justify-content:flex-start;padding-top:225px}#end.top img{width:856px;margin-top:40px}#end .els .last svg{height:67px;vertical-align:middle;margin-right:26px}#end .tag{font-family:Reg;font-size:58px;line-height:1.28;color:var(--light)}#end .tag u{text-decoration:none;border-bottom:8px solid var(--second);border-radius:0 0 12px 12px}
 #end img{width:760px}#end div{font-family:Bold;font-size:60px;text-align:center;padding:0 90px}
 """
 
@@ -204,7 +208,7 @@ def panels(p, bdir, tl):
 
 def build(p, spans, bdir):
     b, sp = p["brand"], p["spec"]
-    c, f, cc = b["colors"], b["fonts"], b.get("captions") or {}
+    c, f, cc = b["colors"], b["fonts"], (b.get("captions") or {}) | {k: v for k, v in (p["spec"].get("captions") or {}).items() if k == "width"}
     from .prepare import ROOT
     shutil.copy(ROOT / "node_modules/gsap/dist/gsap.min.js", bdir / "gsap.min.js")
     shutil.copy(ROOT / "studio/kit.js", bdir / "kit.js")
@@ -325,7 +329,13 @@ def build(p, spans, bdir):
         if lines:
             looks = ["background:var(--second);color:#fff", "background:var(--accent);color:var(--dark);font-size:92px"]
             els = "".join(f'<div class="el{" last" if j == len(lines) - 1 and j > 0 else ""}" id="el{j}" style="{"" if j == len(lines) - 1 and j > 0 else looks[j % 2]}">{esc(x)}</div>' for j, x in enumerate(lines))
-            body.append(f'<div id="end"><div class="els">{els}</div><img src="logo{logo.suffix}"></div>')
+            if "youtube" in lines[-1].lower() and len(lines) > 1:
+                els = els.replace(f'id="el{len(lines) - 1}" style="">', f'id="el{len(lines) - 1}" style="">{PLAY}')
+            tag = sp["end_card"].get("tagline")                 # *starred* words are underlined
+            line = "" if not tag else '<div class="tag">' + "<br>".join(re.sub(r"\*(.+?)\*", r"<u>\1</u>", esc(x)) for x in ([tag] if isinstance(tag, str) else tag)) + "</div>"
+            body.append(f'<div id="end"{" class=top" if tag else ""}><div class="els">{els}</div><img src="logo{logo.suffix}">{line}</div>')
+            if tag:
+                tl.append(f'tl.fromTo("#end .tag",{{opacity:0,y:30}},{{opacity:1,y:0,duration:.35}},{p["speech"] + .3:.3f});')
             tl += [f'tl.fromTo("#el{j}",{{opacity:0,scale:.7}},{{opacity:1,scale:1,duration:.35,ease:"back.out(1.8)"}},{p["speech"] + .5 + .35 * j:.3f});' for j in range(len(lines))]
         else:
             body.append(f'<div id="end"><img src="logo{logo.suffix}"><div>{esc(text)}</div></div>')

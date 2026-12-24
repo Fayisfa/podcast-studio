@@ -37,6 +37,18 @@ class Cutting(unittest.TestCase):
         self.assertIsNone(reel.to_output(.7, k))
         self.assertIsNone(reel.to_output(2.5, k))
 
+    def test_speed_shortens_the_reel_in_whole_frames(self):
+        spec = self.spec(speed=1.2)
+        k = reel.keep_ranges(spec, self.tr)
+        for a, b in k:
+            n = (b - a) / 1.2 * reel.FPS
+            self.assertAlmostEqual(n, round(n), 6)
+        a = k[0][0]
+        self.assertAlmostEqual(reel.to_output(a + .12, k, 1.2), .1)
+        for bad in (.5, 3, "fast"):
+            with self.assertRaises(StudioError):
+                reel.pace({"speed": bad})
+
     def test_laughter_kept(self):                       # a gap between words that is not silent
         k = reel.keep_ranges(self.spec(remove_fillers=False), self.tr | {"silences": []})
         self.assertAlmostEqual(sum(b - a for a, b in k), 4.6, 1)

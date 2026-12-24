@@ -10,10 +10,12 @@ segments:                   # one or more parts, joined in this order
 layout: auto                # auto and follow: crop to whoever is speaking
                             # split: two people stacked | fit: whole picture on a blurred background (slides)
 video_logo: null            # leave this line out to use the brand setting; null if this episode has no logo in its picture
+speed: 1                    # 1.1 to 1.2 makes slow talk livelier and still sounds natural
 trim_pauses: 0.7            # shorten silences longer than this; 0 keeps them
 remove_fillers: true        # um, uh
 captions:
   show: true
+  width: 58                 # panel style: letters per caption. 30 gives short, quick ones
   fixes: {anthropic's: Anthropic's}
   lines:                    # optional: corrected wording for a whole line. Times are in the episode, not the reel
   - {from: 12:31.5, to: 12:35, text: The words to show instead.}
@@ -22,6 +24,7 @@ progress_bar: true
 channel_name: false         # full style: the show's name (or handle: in brand.yaml) near the bottom, all the time
 end_card: true              # or an announcement, last line smaller:
                             # end_card: {lines: [New episode, Friday 9 PM, on our YouTube channel], hold: 5}
+                            # tagline: [First line., "Second with *underlined* words"] adds the show's motto under the logo
 end_card_text: Episode 12 is out now   # optional
 sound_effects: true
 animations: []

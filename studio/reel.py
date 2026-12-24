@@ -114,7 +114,19 @@ def keep_ranges(spec, tr):
         if b - cur > .1:
             out.append((cur, b))
     # whole output frames, so picture and sound stay together over many cuts
-    return [(a, a + max(1, round((b - a) * FPS)) / FPS) for a, b in out]
+    v = pace(spec)
+    return [(a, a + max(1, round((b - a) / v * FPS)) / FPS * v) for a, b in out]
+
+
+def pace(spec):
+    """How much faster than real life the reel plays (1 = as recorded)."""
+    try:
+        v = float(spec.get("speed") or 1)
+    except (TypeError, ValueError):
+        v = 0
+    if not 1 <= v <= 1.5:
+        fail("speed: must be a number from 1 (as recorded) to 1.5. Up to 1.2 still sounds natural.")
+    return v
 
 
 def replace_lines(words, lines):
@@ -135,11 +147,11 @@ def replace_lines(words, lines):
     return words
 
 
-def to_output(t, keeps):
+def to_output(t, keeps, speed=1):
     pos = 0
     for a, b in keeps:
         if a <= t < b:
-            return pos + t - a
+            return (pos + t - a) / speed
         pos += b - a
     return None
 
@@ -181,24 +193,24 @@ def plan(d):
     for s in spec["segments"]:
         if parse_time(s["to"]) <= parse_time(s["from"]) or parse_time(s["to"]) > meta["duration"] + .5:
             fail(f"Segment {s['from']}-{s['to']} is not inside the video ({clock(meta['duration'])} long).")
-    keeps = keep_ranges(spec, tr)
+    keeps, speed = keep_ranges(spec, tr), pace(spec)
     cap = spec.get("captions") or {}
     fixes = {norm(k): v for k, v in ((b.get("fixes") or {}) | (cap.get("fixes") or {})).items()}
     words = []
     for w in replace_lines(tr["words"], cap.get("lines")):
-        t = to_output(w["a"] + .001, keeps)
+        t = to_output(w["a"] + .001, keeps, speed)
         if t is None:
             continue
         txt = w["w"]
         if norm(txt) in fixes:
             txt = str(fixes[norm(txt)]) + "".join(re.findall(r"[.,?!]+$", txt))
-        e = to_output(w["b"], keeps)
-        words.append({"w": txt, "a": round(t, 3), "b": round(e if e is not None and e > t else t + w["b"] - w["a"], 3)})
+        e = to_output(w["b"], keeps, speed)
+        words.append({"w": txt, "a": round(t, 3), "b": round(e if e is not None and e > t else t + (w["b"] - w["a"]) / speed, 3)})
     if not words:
         fail("Nobody speaks in this part of the video.")
-    speech = round(sum(y - x for x, y in keeps), 4)
+    speech = round(sum(y - x for x, y in keeps) / speed, 4)
     words = [w | {"b": min(w["b"], speech)} for w in words]
-    joins = [sum(y - x for x, y in keep_ranges(spec | {"segments": spec["segments"][:i]}, tr)) for i in range(1, len(spec["segments"]))]
+    joins = [sum(y - x for x, y in keep_ranges(spec | {"segments": spec["segments"][:i]}, tr)) / speed for i in range(1, len(spec["segments"]))]
     anims, credits = [], load_yaml(ROOT / "assets/clips/credits.yaml") if (ROOT / "assets/clips/credits.yaml").exists() else {}
     for n, raw in enumerate(spec.get("animations") or [], 1):
         x = dict(raw)
@@ -290,7 +302,7 @@ def plan(d):
         fail("end_card: must be true, false, or have lines: under it.")
     end = float(card.get("hold", 2.2 + .9 * len(card.get("lines") or []))) if isinstance(card, dict) else 2.2 if card else 0
     end = round(end * FPS) / FPS
-    return {"spec": spec, "brand": b, "meta": meta, "keeps": keeps, "words": words, "anims": anims, "speech": speech,
+    return {"spec": spec, "brand": b, "meta": meta, "keeps": keeps, "speed": speed, "words": words, "anims": anims, "speech": speech,
             "end_lines": [str(x) for x in (card.get("lines") or [])] if isinstance(card, dict) else [],
             "total": round(speech + end, 4), "exact_words": tr["exact_words"], "work": wd}
 

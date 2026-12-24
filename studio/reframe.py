@@ -12,16 +12,16 @@ STEP = 5           # look for faces every 5th frame
 
 def cut(p, out):
     """Join the kept ranges into one 30 fps clip with matching sound."""
-    m, src = p["meta"], p["meta"]["video_path"]
+    m, src, v = p["meta"], p["meta"]["video_path"], p.get("speed", 1)
     cmd, f, tags = ["ffmpeg", "-v", "error", "-y"], [], ""
     crop = "crop={}:{}:{}:{},".format(*m["bars"]) if m.get("bars") else ""
     for i, (a, b) in enumerate(p["keeps"]):
         d = b - a
-        n = round(d * FPS)
+        n = round(d / v * FPS)
         cmd += ["-ss", f"{a:.4f}", "-t", f"{d + .5:.4f}", "-i", src]
-        f.append(f"[{i}:v:0]setpts=PTS-STARTPTS,fps={FPS},{crop}scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,format=yuv420p,"
+        f.append(f"[{i}:v:0]setpts=(PTS-STARTPTS)/{v},fps={FPS},{crop}scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,format=yuv420p,"
                  f"tpad=stop_mode=clone:stop_duration=1,trim=end_frame={n},setpts=PTS-STARTPTS[v{i}]")
-        f.append(f"[{i}:a:0]asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,apad,atrim=duration={n / FPS:.6f},"
+        f.append(f"[{i}:a:0]asetpts=PTS-STARTPTS,aresample=48000,{f"atempo={v}," if v != 1 else ""}aformat=channel_layouts=stereo,apad,atrim=duration={n / FPS:.6f},"
                  f"afade=t=in:d=0.012,afade=t=out:st={max(0, n / FPS - .012):.4f}:d=0.012[a{i}]")
         tags += f"[v{i}][a{i}]"
     f.append(f"{tags}concat=n={len(p['keeps'])}:v=1:a=1[v][a]")
