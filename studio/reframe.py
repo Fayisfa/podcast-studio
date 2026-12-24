@@ -2,6 +2,7 @@
 import subprocess
 import cv2
 import numpy as np
+from .reel import STAGE
 from .util import *
 
 AW = 640           # width used for looking at the picture
@@ -131,14 +132,14 @@ def glide(faces, box, f0, f1, cw):
     return np.convolve(np.pad(out, r, "edge"), k / k.sum(), "valid")[:f1 - f0]
 
 
-def spans(path, w, h, layout):
+def spans(path, w, h, layout, fw=W, fh=H):
     """List of {f0, f1, mode, boxes}: how to frame every stretch of the reel. Boxes are in source pixels."""
     grey, faces, cuts, _ = look(path, w, h)
     n, k, out, prev = len(grey), w / AW, [], None
     for f0, f1 in zip(cuts, cuts[1:] + [n]):
         ppl = people(faces, f0, f1)
         up = [[float(v * k) for v in b] for b in ppl]
-        if w / h <= W / H * 1.03:
+        if w / h <= fw / fh * 1.03:
             out.append({"f0": f0, "f1": f1, "mode": "whole", "boxes": up})
         elif layout == "fit" or (not ppl and layout != "follow" and prev is None):
             out.append({"f0": f0, "f1": f1, "mode": "fit", "boxes": up})
@@ -157,7 +158,7 @@ def spans(path, w, h, layout):
             prev = out[-1]["boxes"][0]
     for s in out:
         if s["mode"] == "follow" and s["boxes"]:
-            g = glide(faces, [v / k for v in s["boxes"][0]], s["f0"], s["f1"], h * W / H / k)
+            g = glide(faces, [v / k for v in s["boxes"][0]], s["f0"], s["f1"], min(w, h * fw / fh) / k)
             s["path"] = None if g is None else g * k
     return out
 
@@ -173,10 +174,12 @@ def window(box, w, h, ar, zoom=1.0):
     return min(max(0, cx - cw / 2), w - cw), min(max(0, cy - ch / 2), h - ch), cw, ch
 
 
-def views(s, w, h):
+def views(s, w, h, W=W, H=H):
     """[(source window, output rectangle)] for one span."""
     if s["mode"] == "whole":
         return [(window(None, w, h, W / H), (0, 0, W, H))]
+    if s["mode"] == "split" and W > H:                         # a wide frame puts two people side by side
+        return [(window(b, w, h, W / 2 / H, min(2.2, max(1, h / (b[3] * 3.2)))), (i * W // 2, 0, W // 2, H)) for i, b in enumerate(s["boxes"])]
     if s["mode"] == "split":
         out = []
         for i, b in enumerate(s["boxes"]):
@@ -185,28 +188,30 @@ def views(s, w, h):
         return out
     if s["mode"] == "follow":
         return [(window(s["boxes"][0] if s["boxes"] else None, w, h, W / H), (0, 0, W, H))]
-    hh = round(W * h / w)
-    return [((0, 0, w, h), (0, (H - hh) // 2 - 120, W, hh))]
+    k = min(W / w, H / h)
+    ww, hh = round(w * k), round(h * k)
+    return [((0, 0, w, h), ((W - ww) // 2, max(0, (H - hh) // 2 - (120 if H > W else 0)), ww, hh))]
 
 
-def faces_out(s, w, h):
+def faces_out(s, w, h, frame):
     """Face rectangles in reel pixels, so graphics can stay off them."""
     out = []
-    vs = views(s, w, h)
+    fx, fy, fw, fh = frame
+    vs = views(s, w, h, fw, fh)
     for i, b in enumerate(s["boxes"]):
         (x, y, cw, ch), (ox, oy, ow, oh) = vs[i if s["mode"] == "split" else 0]
         k = ow / cw
-        out.append([ox + (b[0] - x) * k, oy + (b[1] - y) * k, b[2] * k, b[3] * k])
+        out.append([fx + ox + (b[0] - x) * k, fy + oy + (b[1] - y) * k, b[2] * k, b[3] * k])
     return out
 
 
-def draw(img, s, w, h, push, f=0):
+def draw(img, s, w, h, push, f=0, W=W, H=H):
     if s["mode"] == "fit":
-        small = cv2.resize(img, (54, 96), interpolation=cv2.INTER_AREA)
+        small = cv2.resize(img, (max(8, W // 20), max(8, H // 20)), interpolation=cv2.INTER_AREA)
         canvas = (cv2.resize(cv2.GaussianBlur(small, (0, 0), 5), (W, H), interpolation=cv2.INTER_CUBIC) * .45).astype(np.uint8)
     else:
         canvas = np.empty((H, W, 3), np.uint8)
-    for (x, y, cw, ch), (ox, oy, ow, oh) in views(s, w, h):
+    for (x, y, cw, ch), (ox, oy, ow, oh) in views(s, w, h, W, H):
         if s["mode"] == "follow":                             # a slow push-in keeps a still shot alive
             z = 1 + .035 * push
             if s.get("path") is not None:
@@ -218,20 +223,49 @@ def draw(img, s, w, h, push, f=0):
             cv2.warpAffine(img, m, (ow, oh), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
         canvas[oy:oy + oh, ox:ox + ow] = part
     if s["mode"] == "split":
-        canvas[H // 2 - 3:H // 2 + 3] = (18, 18, 18)
+        if W > H:
+            canvas[:, W // 2 - 3:W // 2 + 3] = (18, 18, 18)
+        else:
+            canvas[H // 2 - 3:H // 2 + 3] = (18, 18, 18)
     return canvas
+
+
+def panel_logo(p):
+    """When the brand has a logo animation, play it in the top panel while the speaker is on screen."""
+    name = (p["brand"].get("panel") or {}).get("logo_video")
+    p["logo_times"] = []
+    if not name:
+        return []
+    v = inside(ROOT / "brand", name)
+    if not v.is_file():
+        fail(f"The logo animation {name} is not in brand/.")
+    d, t, out = min(12, probe(v)["duration"]), .2, []
+    busy = [(a["t"], a["end"]) for a in p["anims"] if a["kind"] in STAGE]
+    while t + d < p["speech"]:
+        hit = [b for a, b in busy if a < t + d and b > t]
+        if hit and out:                                        # the opening one always plays
+            t = max(hit) + .3
+            continue
+        vf = f"fps={FPS},scale={W}:{BAND[1]}:force_original_aspect_ratio=increase,crop={W}:{BAND[1]},"
+        out.append((round(t * FPS), round((t + d) * FPS), frames(v, W, BAND[1], vf)))
+        p["logo_times"].append((t, t + d))
+        t += d + 14
+    return out
 
 
 def base(p, src, out):
     """Write the vertical picture: framing, plus real footage where the recipe asks for it."""
     i = probe(src)
     w, h = i["width"], i["height"]
-    sp = spans(src, w, h, p["spec"].get("layout", "auto"))
+    frame = fx, fy, fw, fh = frame_of(p["spec"])
+    panel = fh < H
+    logo = panel_logo(p) if panel else []
+    sp = spans(src, w, h, p["spec"].get("layout", "auto"), fw, fh)
     total = round(p["total"] * FPS)
     clips = []
     for a in (x for x in p["anims"] if x["kind"] == "clip"):
         # 'window' keeps the speaker on screen; 'full' covers the picture while the voice carries on
-        size = (W, H) if a.get("show", "full") == "full" else (880, 495)
+        size = (fw, fh) if panel or a.get("show", "full") == "full" else (880, 495)
         vf = f"trim=start={float(a.get('start', 0))},setpts=PTS-STARTPTS,fps={FPS},scale={size[0]}:{size[1]}:force_original_aspect_ratio=increase,crop={size[0]}:{size[1]},"
         clips.append((round(a["t"] * FPS), round(a["end"] * FPS), size, frames(a["path"], *size, vf), a))
     enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS),
@@ -244,19 +278,26 @@ def base(p, src, out):
         while j + 1 < len(sp) and n >= sp[j]["f1"]:
             j += 1
         s = sp[j]
-        pic = draw(img, s, w, h, (n - s["f0"]) / max(90, s["f1"] - s["f0"]), n - s["f0"])
+        pic = draw(img, s, w, h, (n - s["f0"]) / max(90, s["f1"] - s["f0"]), n - s["f0"], fw, fh)
         for f0, f1, size, it, a in clips:
             if f0 <= n < f1:
                 c = next(it, None)
                 if c is None:
                     c = a.get("_last")
                 a["_last"] = c
-                if c is not None and size == (W, H):
+                if c is not None and size == (fw, fh):
                     pic = c
                 elif c is not None:
                     y = a["y"] = a.get("y") or 875
                     pic[y - 6:y + size[1] + 6, 94:94 + size[0] + 12] = 255
                     pic[y:y + size[1], 100:100 + size[0]] = c
+        if panel:
+            full = np.zeros((H, W, 3), np.uint8)
+            full[fy:fy + fh, fx:fx + fw] = pic
+            for f0, f1, it in logo:
+                if f0 <= n < f1 and (c := next(it, None)) is not None:
+                    full[:fy] = c
+            pic = full
         enc.stdin.write(np.ascontiguousarray(pic).tobytes())
         n += 1
     while pic is not None and n < total:
@@ -267,5 +308,5 @@ def base(p, src, out):
     for a in p["anims"]:
         a.pop("_last", None)
     for s in sp:
-        s["faces"] = faces_out(s, w, h)
+        s["faces"] = faces_out(s, w, h, frame)
     return sp

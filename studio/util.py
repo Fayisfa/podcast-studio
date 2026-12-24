@@ -5,6 +5,11 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 W, H, FPS = 1080, 1920, 30
+BAND = (0, 450, 1080, 800)      # x, y, width, height of the video in the "panel" style
+
+
+def frame_of(spec):
+    return BAND if spec.get("style", "full") == "panel" else (0, 0, W, H)
 
 
 class StudioError(Exception):

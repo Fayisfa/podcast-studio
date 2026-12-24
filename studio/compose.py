@@ -1,5 +1,7 @@
 """Captions and graphics, written as a web page that HyperFrames turns into video."""
 import html, json, os, re, shutil
+from fontTools.ttLib import TTFont
+from .reel import STAGE
 from .util import *
 
 SAFE_TOP, SAFE_BOTTOM = 230, 1560      # Instagram, TikTok and Shorts put their own buttons outside this
@@ -10,14 +12,18 @@ def esc(s):
     return html.escape(str(s))
 
 
-def groups(words, cfg, exact):
+def groups(words, cfg, exact, phrases=False):
+    """Captions: a few big words at a time, or (phrases) a calm line or two."""
     out, cur = [], []
-    limit = int(cfg.get("max_words", 4)) + (0 if exact else 3)
+    limit = 12 if phrases else int(cfg.get("max_words", 4)) + (0 if exact else 3)
+    width = 58 if phrases else 24 if exact else 44
     for i, w in enumerate(words):
         cur.append(w)
         nxt = words[i + 1] if i + 1 < len(words) else None
-        if not nxt or len(cur) >= limit or len(" ".join(x["w"] for x in cur + [nxt])) > (24 if exact else 44) \
-                or nxt["a"] - w["b"] > .45 or re.search(r"[.?!,]$", w["w"]):
+        if not nxt or len(cur) >= limit or len(" ".join(x["w"] for x in cur + [nxt])) > width \
+                or nxt["a"] - w["b"] > .45 or re.search(r"[.?!]$" if phrases else r"[.?!,]$", w["w"]) \
+                or phrases and re.search(r"[,;:]$", w["w"]) and len(" ".join(x["w"] for x in cur)) > 24 \
+                and not any(re.search(r"[.?!]$", x["w"]) for x in words[i + 1:i + 3]):
             out.append(cur); cur = []
     res = []
     for i, g in enumerate(out):
@@ -86,8 +92,10 @@ def card(a, i, d, bdir):
         return f'<div class="card pic"><img src="img{i}{ext}">{cap}</div>'
 
 
-def height(a):
+def height(a, panel=False):
     k = a["kind"]
+    if panel and k == "flow":
+        return 200
     if k == "list":
         return 90 + 92 * len(a["items"]) + (80 if a.get("title") else 0)
     if k == "flow":
@@ -97,6 +105,7 @@ def height(a):
 
 CSS = """
 @font-face{font-family:Bold;src:url(bold.ttf)}@font-face{font-family:Reg;src:url(reg.ttf)}
+#fontload{position:absolute;opacity:0;font-family:Bold}
 *{box-sizing:border-box;margin:0}body{margin:0;background:#000}
 #root{position:relative;width:1080px;height:1920px;overflow:hidden;font-family:Reg,sans-serif;color:var(--light)}
 #base{position:absolute;inset:0;width:1080px;height:1920px}
@@ -120,10 +129,58 @@ CSS = """
 .vs{position:absolute;z-index:2;left:425px;top:80px;width:90px;height:90px;border-radius:50%;background:var(--second);color:#fff;font-family:Bold;font-size:40px;display:flex;align-items:center;justify-content:center}
 .def{width:880px}.term{font-family:Bold;font-size:66px;color:var(--accent);margin-bottom:12px}
 .pic{padding:18px}.pic img{display:block;max-width:800px;max-height:380px;border-radius:22px;margin:auto}
+.stage{position:absolute;opacity:0;overflow:hidden;background:var(--dark)}.stage canvas{display:block}
+.pcap{position:absolute;left:50px;width:980px;text-align:center;font-size:42px;line-height:1.5;color:#fff;opacity:0;text-wrap:balance}
+.pcap span{background:rgba(0,0,0,.72);padding:6px 18px;border-radius:8px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.panel{position:absolute;left:0;width:1080px;overflow:hidden;background-color:var(--panel);background-size:cover;background-position:center}
+.panel.grid{background-image:radial-gradient(rgba(255,255,255,.10) 1.6px,transparent 2px),linear-gradient(135deg,rgba(255,255,255,.05),transparent 60%);background-size:36px 36px,100% 100%}
+#top{top:0;height:400px;display:flex;align-items:center;justify-content:center}#top img.logo{max-width:640px;max-height:230px}#top img.full{width:1080px;height:400px;object-fit:cover}
+#low{top:1290px;height:630px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding-top:20px}
+.hl{font-family:Bold;line-height:1;text-transform:uppercase;white-space:nowrap;padding:.04em .2em .08em;margin-bottom:8px}
+.inband .flow{flex-direction:row;gap:14px}.inband .step{font-size:42px;padding:26px 24px}.inband .arrow{transform:rotate(-90deg);line-height:1}
+.inband .card,.inband .l{box-shadow:0 0 0 4px rgba(255,255,255,.22)}
 #bar{position:absolute;left:0;top:0;height:10px;width:1080px;background:var(--accent);transform-origin:0 0}
-#end{position:absolute;inset:0;background:var(--dark);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:70px;opacity:0}
+#end{position:absolute;inset:0;background:var(--dark);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:60px;opacity:0}#end .el{padding:.12em .4em;line-height:1.1;font-size:64px;text-transform:uppercase;max-width:980px}#end .els{display:flex;flex-direction:column;align-items:center;gap:22px;padding:0}#end .els .last{font-family:Reg;font-size:50px;text-transform:none}
 #end img{width:760px}#end div{font-family:Bold;font-size:60px;text-align:center;padding:0 90px}
 """
+
+
+def text_width(s, font):
+    """Width of a line of text, as a multiple of the font size."""
+    f = TTFont(font)
+    cmap, w = f.getBestCmap(), f["hmtx"]
+    return sum(w[cmap.get(ord(c), ".notdef")][0] for c in s) / f["head"].unitsPerEm
+
+
+def panels(p, bdir, tl):
+    """The logo panel above the video and the big headline below it."""
+    b, pn = p["brand"], p["brand"].get("panel") or {}
+    def art(name, key):
+        f = inside(ROOT / "brand", name)
+        if not f.is_file():
+            fail(f"The panel picture {name} is not in brand/.")
+        shutil.copy(f, bdir / f"{key}{f.suffix}")
+        return f"{key}{f.suffix}"
+    grid, bg = "grid", ""
+    if pn.get("background_image"):
+        grid, bg = "", f"background-image:url({art(pn['background_image'], 'panelbg')})"
+    top = f'<img class="full" src="{art(pn["header_image"], "header")}">' if pn.get("header_image") else f'<img class="logo" src="{art(b["logo"], "panellogo")}">'
+    heads = p["spec"]["headline"]
+    face = inside(ROOT / "brand/fonts", b["fonts"]["bold"])
+    size = min([178, int((465 / max(1, len(heads)) - 8) / 1.12)] + [int(1000 / (text_width(x.upper(), face) + .46)) for x in heads])
+    if size < 60:
+        warn("The headline is long, so it will be small. Use shorter lines.")
+    looks = ["background:var(--second);color:#fff", "color:#fff", "background:var(--accent);color:var(--dark)", "color:#fff"]
+    if len(heads) == 2:
+        looks[1] = looks[2]
+    for i, x in enumerate(pn.get("headline_colors") or []):
+        if i < 4 and x:
+            looks[i] = f"background:{x};color:{'#fff' if sum(int(x[j:j + 2], 16) * m for j, m in ((1, .3), (3, .59), (5, .11))) < 140 else '#15171C'}"
+    rows = "".join(f'<div class="hl" style="font-size:{size}px;{looks[i]}">{esc(x)}</div>' for i, x in enumerate(heads))
+    tl += [f'on("#top",0,{p["total"]});']
+    for a, z in p.get("logo_times", []):
+        tl += [f'tl.set("#top",{{opacity:0}},{a:.3f});', f'tl.set("#top",{{opacity:1}},{z:.3f});']
+    return [f'<div class="panel {grid}" id="top" style="{bg}">{top}</div>', f'<div class="panel {grid}" id="low" style="{bg}">{rows}</div>']
 
 
 def build(p, spans, bdir):
@@ -131,6 +188,7 @@ def build(p, spans, bdir):
     c, f, cc = b["colors"], b["fonts"], b.get("captions") or {}
     from .prepare import ROOT
     shutil.copy(ROOT / "node_modules/gsap/dist/gsap.min.js", bdir / "gsap.min.js")
+    shutil.copy(ROOT / "studio/kit.js", bdir / "kit.js")
     for k, n in (("bold", "bold.ttf"), ("regular", "reg.ttf")):
         shutil.copy(inside(ROOT / "brand/fonts", f[k]), bdir / n)
     clips = [a for a in p["anims"] if a["kind"] == "clip"]
@@ -138,7 +196,19 @@ def build(p, spans, bdir):
     size = int(cc.get("size", 72)) if p["exact_words"] else int(cc.get("size", 72)) * .8
     show = (sp.get("captions") or {}).get("show", True)
     caps = []
-    for i, (g, t0, t1) in enumerate(groups(p["words"], cc, p["exact_words"]) if show else []):
+    panel = sp.get("style") == "panel"
+    bx, by, bw, bh = frame_of(sp)
+    stages = []
+    if panel:
+        body += panels(p, bdir, tl)
+    for i, (g, t0, t1) in enumerate(groups(p["words"], cc, p["exact_words"], panel) if show else []):
+        if panel:
+            two = len(" ".join(w["w"] for w in g)) > 42
+            y = by + bh - 26 - (126 if two else 63)
+            caps.append((y, t0, t1))
+            stages.append(f'<div class="pcap" id="c{i}" style="top:{y}px"><span>{esc(" ".join(w["w"] for w in g))}</span></div>')
+            tl.append(f'on("#c{i}",{t0:.3f},{t1:.3f});')
+            continue
         y = place([1390, 1240, 890], 180, t0, t1, spans, clips)
         caps.append((y, t0, t1))
         ws = "".join(f'<span id="w{i}_{j}">{esc(w["w"].upper() if cc.get("uppercase") else w["w"])}</span>' for j, w in enumerate(g))
@@ -149,20 +219,35 @@ def build(p, spans, bdir):
                 e = g[j + 1]["a"] if j + 1 < len(g) else t1
                 tl.append(f'hot("#w{i}_{j}",{w["a"]:.3f},{e:.3f});')
     for i, a in enumerate(x for x in p["anims"] if x["kind"] != "clip"):
-        h = height(a)
+        if a["kind"] == "scene":
+            body.insert(0, f'<div class="stage" id="a{i}" style="left:{bx}px;top:{by}px;width:{bw}px;height:{bh}px"><canvas id="cv{i}" width="{bw}" height="{bh}"></canvas></div>')
+            tl.append(f'on("#a{i}",{a["t"]:.3f},{a["end"]:.3f});scene("#cv{i}",{json.dumps(a["size"])},{json.dumps(a["cue_t"])},{a["t"]:.3f},{a["end"]:.3f},(()=>{{{open(a["path"]).read()}\n;return draw}})());')
+            info.append({"kind": "scene", "t": round(a["t"], 2), "end": round(a["end"], 2), "y": by, "face_covered": 0})
+            continue
+        h = height(a, panel)
         floor = min([y for y, t0, t1 in caps if t0 < a["end"] and t1 > a["t"]] or [SAFE_BOTTOM]) - 24
         opts = [y for y in ([SAFE_TOP] if a["kind"] == "title" else []) + [floor - h, 940, SAFE_TOP] if SAFE_TOP <= y <= floor - h] or [SAFE_TOP]
-        y = place(opts, h, a["t"], a["end"], spans, clips)
-        hide = covered(y, h, a["t"], a["end"], spans, clips)
+        if panel:
+            if a["kind"] in STAGE:                              # the graphic takes over the picture
+                if h > 620:
+                    fail(f"The {a['kind']} at {a['t']:.1f}s is too tall for the panel style. Use fewer items.")
+                body.append(f'<div class="stage" id="s{i}" style="left:{bx}px;top:{by}px;width:{bw}px;height:{bh}px"></div>')
+                tl.append(f'on("#s{i}",{a["t"]:.3f},{a["end"]:.3f});')
+                opts = [by + max(16, (640 - h) // 2)]
+            else:
+                opts = [max(by + 16, min(floor, by + bh - 110) - h)]
+        y = place(opts, h, a["t"], a["end"], [] if panel and a["kind"] in STAGE else spans, clips)
+        hide = 0 if panel and a["kind"] in STAGE else covered(y, h, a["t"], a["end"], spans, clips)
         if hide > .25:
             warn(f"'{a['kind']}' at {a['t']:.1f}s covers part of a face. Try a shorter one, or another moment.")
         info.append({"kind": a["kind"], "t": round(a["t"], 2), "end": round(a["end"], 2), "y": y, "face_covered": round(hide, 2)})
-        body.append(f'<div class="a" id="a{i}" style="top:{y}px;height:{h}px;align-items:center">{card(a, i, h, bdir)}</div>')
+        body.append(f'<div class="a{" inband" if panel else ""}" id="a{i}" style="top:{y}px;height:{h}px;align-items:center">{card(a, i, h, bdir)}</div>')
         tl.append(f'pop("#a{i}",{a["t"]:.3f},{a["end"]:.3f});')
         if a["kind"] in ("list", "flow", "compare"):
             tl.append(f'each("#a{i} .it",{a["t"]:.3f},{min(.25 if a["kind"] == "compare" else .55, (a["end"] - a["t"]) * .5 / max(1, len(a.get("items", [1, 2])))):.3f});')
         if a.get("count"):
             tl.append(f'count("#a{i} .val",{json.dumps(a["count"])},{a["t"]:.3f});')
+    body += stages
     if sp.get("progress_bar", True):
         body.append('<div id="bar"></div>')
         tl.append(f'tl.fromTo("#bar",{{scaleX:0}},{{scaleX:1,duration:{p["speech"]},ease:"none"}},0);')
@@ -171,11 +256,20 @@ def build(p, spans, bdir):
         if not logo.is_file():
             fail(f"The logo {b['logo']} is not in brand/. Add it there, or set end_card: false in reel.yaml.")
         shutil.copy(logo, bdir / f"logo{logo.suffix}")
-        body.append(f'<div id="end"><img src="logo{logo.suffix}"><div>{esc(sp.get("end_card_text") or b.get("end_card_text", ""))}</div></div>')
+        text = sp.get("end_card_text") or b.get("end_card_text", "")
+        lines = p["end_lines"]
+        if lines:
+            looks = ["background:var(--second);color:#fff", "background:var(--accent);color:var(--dark);font-size:92px"]
+            els = "".join(f'<div class="el{" last" if j == len(lines) - 1 and j > 0 else ""}" id="el{j}" style="{"" if j == len(lines) - 1 and j > 0 else looks[j % 2]}">{esc(x)}</div>' for j, x in enumerate(lines))
+            body.append(f'<div id="end"><div class="els">{els}</div><img src="logo{logo.suffix}"></div>')
+            tl += [f'tl.fromTo("#el{j}",{{opacity:0,scale:.7}},{{opacity:1,scale:1,duration:.35,ease:"back.out(1.8)"}},{p["speech"] + .5 + .35 * j:.3f});' for j in range(len(lines))]
+        else:
+            body.append(f'<div id="end"><img src="logo{logo.suffix}"><div>{esc(text)}</div></div>')
         tl.append(f'tl.to("#end",{{opacity:1,duration:.25}},{p["speech"]});tl.fromTo("#end img",{{scale:.85}},{{scale:1,duration:.6,ease:"back.out(1.6)"}},{p["speech"]});')
-    vars_ = ";".join(f"--{k}:{v}" for k, v in c.items())
-    (bdir / "index.html").write_text(f"""<!DOCTYPE html><html><head><meta charset="utf-8"><style>:root{{{vars_}}}{CSS}</style><script src="gsap.min.js"></script></head><body>
+    vars_ = ";".join(f"--{k}:{v}" for k, v in c.items()) + f";--panel:{(b.get('panel') or {}).get('background', c['dark'])}"
+    (bdir / "index.html").write_text(f"""<!DOCTYPE html><html><head><meta charset="utf-8"><style>:root{{{vars_}}}{CSS}</style><script src="gsap.min.js"></script><script src="kit.js"></script></head><body>
 <div id="root" data-composition-id="main" data-start="0" data-width="{W}" data-height="{H}" data-duration="{p['total']}" data-fps="{FPS}">
+<span id="fontload">A<i style="font-family:Reg">A</i></span>
 <video id="base" src="base.mp4" data-start="0" data-duration="{p['total']}" data-media-start="0" data-track-index="0" muted playsinline></video>
 {chr(10).join(body)}
 </div><script>
@@ -183,9 +277,14 @@ const tl=gsap.timeline({{paused:true}});
 const on=(s,a,b)=>{{tl.set(s,{{opacity:1}},a);tl.set(s,{{opacity:0}},b)}};
 const hot=(s,a,b)=>{{tl.set(s,{{color:"{c['accent']}"}},a);tl.set(s,{{color:"#fff"}},b)}};
 const pop=(s,a,b)=>{{tl.fromTo(s,{{opacity:0,y:46,scale:.9}},{{opacity:1,y:0,scale:1,duration:.32,ease:"back.out(1.7)",immediateRender:false}},a);tl.to(s,{{opacity:0,y:-20,duration:.18}},Math.max(a+.34,b-.18))}};
+const COL={json.dumps(c)};
+const scene=(s,z,cues,a,b,draw)=>{{const g=document.querySelector(s).getContext("2d"),k=makeKit(g,z.W,z.H,z.safe,COL),o={{x:0}};
+ const go=()=>{{g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.clearRect(0,0,z.W,z.H);draw(g,Math.max(0,Math.min(b-a,tl.time()-a)),cues,k)}};
+ tl.to(o,{{x:1,duration:b-a,ease:"none",onStart:go,onUpdate:go}},a)}};
 const each=(s,a,g)=>gsap.utils.toArray(s).forEach((e,i)=>tl.fromTo(e,{{opacity:0,x:-24}},{{opacity:1,x:0,duration:.25}},a+.12+i*g));
 const count=(s,[p,v,u,d,c],a)=>{{const o={{n:0}},e=document.querySelector(s);tl.to(o,{{n:v,duration:.8,ease:"power2.out",onUpdate:()=>{{e.textContent=p+(c?Number(o.n.toFixed(d)).toLocaleString("en-US"):o.n.toFixed(d))+u}}}},a)}};
 {chr(10).join(tl)}
+document.fonts.load("40px Bold");document.fonts.load("40px Reg");
 window.__timelines=window.__timelines||{{}};window.__timelines["main"]=tl;
 </script></body></html>""")
     return info

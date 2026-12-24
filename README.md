@@ -31,6 +31,14 @@ In Claude, type `/brand` and give it your show's name, logo, colours, and any na
 | `mixed` | A bit of both |
 | `clean` | The speaker, captions, a title and a name tag |
 
+## Style of reel
+| Style | What you see |
+|---|---|
+| `full` | The speaker fills the screen |
+| `panel` | Your logo on top, the video in the middle and a big headline below. Animated scenes can replace the video while the voice carries on |
+
+Example: `/reel ep012.mp4 5:10-5:40 8:02-8:35 panel style, title "Why sleep matters", explain the steps with animations, end with "New episode Friday"`
+
 ## Folders
 | Folder | What goes in it |
 |---|---|

@@ -3,6 +3,8 @@
 ```yaml
 video: /path/to/originals/ep012.mp4
 type: animated              # animated | footage | mixed | clean
+style: full                 # full | panel (logo on top, video in the middle, headline below)
+headline: [Why, sleep, matters]   # panel style: 1 to 4 short lines
 segments:                   # one or more parts, joined in this order
 - {from: 750.2, to: 795.6}  # seconds, or 12:30
 layout: auto                # auto and follow: crop to whoever is speaking
@@ -14,7 +16,8 @@ captions:
   fixes: {anthropic's: Anthropic's}
 music: null                 # a file in assets/music/
 progress_bar: true
-end_card: true
+end_card: true              # or an announcement, last line smaller:
+                            # end_card: {lines: [New episode, Friday 9 PM, on our YouTube channel], hold: 5}
 end_card_text: Episode 12 is out now   # optional
 sound_effects: true
 animations: []
@@ -35,6 +38,9 @@ Each needs `kind` plus `on: words spoken` (add `nth: 2` for the second time they
 | compare | left, right: `{title: Access, text: It can}` |
 | definition | term, text |
 | image | file (in assets/images/), caption |
+| scene | file (in this reel's scenes/ folder), cues. See scenes.md |
 | clip | file (in assets/clips/), show: `full` or `window`, start (seconds into the clip) |
+
+`until: words spoken` can replace `hold` on any of them. In the panel style, everything except title, name and keyword takes over the video area.
 
 Quote values with symbols in them: `value: "40%"`.

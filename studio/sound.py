@@ -5,7 +5,8 @@ from .util import *
 
 SR = 48000
 CUE = {"title": "hit", "number": "hit", "keyword": "pop", "name": "swoosh", "quote": "swoosh", "list": "pop", "image": "swoosh",
-       "flow": "pop", "compare": "swoosh", "definition": "swoosh", "clip": "swoosh"}
+       "flow": "pop", "compare": "swoosh", "definition": "swoosh", "clip": "swoosh", "scene": "swoosh"}
+LEVEL = {"tick": .13, "error": .16, "success": .16}
 
 
 def effects():
@@ -25,6 +26,12 @@ def effects():
     for i, c in enumerate(.02 + .22 * np.sin(np.pi * t / t[-1]) ** 2):
         y += c * (x[i] - y); out[i] = y
     save("swoosh", out * np.sin(np.pi * t / t[-1]) ** 2 * .9)
+    t = np.arange(int(.05 * SR)) / SR
+    save("tick", np.sin(2 * np.pi * 2100 * t) * np.exp(-t * 130) * .6)
+    t = np.arange(int(.34 * SR)) / SR
+    save("error", np.sign(np.sin(2 * np.pi * 150 * t)) * .25 * np.exp(-t * 7) + np.sin(2 * np.pi * 110 * t) * .5 * np.exp(-t * 7))
+    t = np.arange(int(.7 * SR)) / SR
+    save("success", sum(np.where(t > o, np.sin(2 * np.pi * h * (t - o)) * np.exp(-(t - o) * 7), 0) for o, h in ((0, 660), (.09, 880), (.18, 1320))) * .3)
     return d
 
 
@@ -46,10 +53,12 @@ def mix(p, src, out):
         f.append("[m0][key]sidechaincompress=threshold=0.03:ratio=5:attack=40:release=450[music]")
         tags.append("[music]"); k += 1
     if b.get("sound_effects", True) and p["spec"].get("sound_effects", True):
-        for a in p["anims"]:
-            ins += ["-i", d / f"{CUE[a['kind']]}.wav"]
-            ms = max(0, int(a["t"] * 1000) - (80 if CUE[a["kind"]] == "swoosh" else 0))
-            f.append(f"[{k}:a]aformat=channel_layouts=stereo,volume=0.22,adelay={ms}:all=1,apad,atrim=duration={total}[s{k}]")
+        hits = [(a["t"], CUE[a["kind"]]) for a in p["anims"]] + [h for a in p["anims"] for h in a.get("sounds", []) if h[1] != "none"]
+        hits += [(p["speech"] + .5 + .35 * i, "pop") for i in range(len(p["end_lines"]))]
+        for t, name in sorted(hits):
+            ins += ["-i", d / f"{name}.wav"]
+            ms = max(0, int(t * 1000) - (80 if name == "swoosh" else 0))
+            f.append(f"[{k}:a]aformat=channel_layouts=stereo,volume={LEVEL.get(name, .22)},adelay={ms}:all=1,apad,atrim=duration={total}[s{k}]")
             tags.append(f"[s{k}]"); k += 1
     f.append(f"{''.join(tags)}amix=inputs={len(tags)}:normalize=0:duration=first,loudnorm=I=-14:TP=-1.5:LRA=9,aresample=48000,asetpts=N/SR/TB,apad,atrim=duration={total}[out]")
     run(["ffmpeg", "-v", "error", "-y", *ins, "-filter_complex", ";".join(f), "-map", "[out]", "-t", total, "-c:a", "pcm_s16le", out])

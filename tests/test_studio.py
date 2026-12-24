@@ -1,5 +1,5 @@
 """Fast checks that need no video, model or network."""
-import contextlib, io, sys, tempfile, unittest
+import contextlib, io, json, shutil, subprocess, sys, tempfile, unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from studio import compose, prepare, reel, reframe
@@ -78,6 +78,41 @@ class Versions(unittest.TestCase):
             self.assertEqual((d / "reel.yaml").read_text(), "a: 1")
             reel.restore(d, "2")
             self.assertEqual((d / "reel.yaml").read_text(), "a: 2")
+
+
+class PanelStyle(unittest.TestCase):
+    def test_caption_phrases_stay_whole(self):
+        ws = words("Making bread has a simple order to it: mix the flour, then let it rest, then fold it, until it is ready for the oven.")
+        got = [" ".join(w["w"] for w in g) for g, _, _ in compose.groups(ws, {}, False, True)]
+        self.assertTrue(all(len(x.split()) >= 3 for x in got), got)
+        ws = words("Take the bread we made today, for example.")
+        self.assertEqual(len(compose.groups(ws, {}, False, True)), 1)
+        self.assertTrue(all(len(x) <= 58 for x in got))
+
+    def test_repeated_words_found_in_order(self):
+        ws = words("one step then the next step then the next")
+        first = reel.locate("the next", ws)
+        self.assertGreater(reel.locate("the next", ws, 1, first + .1), first)
+
+    def test_band_framing(self):
+        for mode, boxes in (("follow", [[600, 200, 150, 150]]), ("split", [[200, 200, 150, 150], [900, 200, 150, 150]]), ("fit", [])):
+            for (x, y, w, h), (ox, oy, ow, oh) in reframe.views({"mode": mode, "boxes": boxes}, 1280, 720, 1080, 800):
+                self.assertTrue(x >= 0 and y >= 0 and x + w <= 1280.01 and y + h <= 720.01)
+                self.assertTrue(ox + ow <= 1080 and oy + oh <= 800)
+                self.assertAlmostEqual(w / h, ow / oh, 2)
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_scene_mistakes_are_caught(self):
+        o = json.dumps({"W": 1080, "H": 800, "safe": 595, "cues": {"a": 1}, "dur": 2, "colors": {k: "#ffffff" for k in ("accent", "second", "third", "dark", "light")}})
+        everything = """k.backdrop(t); k.wipe(t); k.robot(9,9,t); k.robot(9,9,t,1,'bad'); k.person(9,9); k.gear(9,9,t); k.flag('GOAL',9,9);
+          k.bubble('Hi',9,9,k.accent,k.dark); k.tile('A',9,9,99,99,k.dark,k.light); k.tick(9,9,40,k.accent); k.cross(9,9,40,k.second);
+          k.arrow(0,0,99,9,1); k.label('A',9,9,40,k.accent,k.dark,k.pop(t,c.a)); k.burst(t,c.a,9,9); k.box(0,0,9,9,2,k.dark);"""
+        with tempfile.TemporaryDirectory() as d:
+            for body, ok in ((everything, True), ("k.nothing()", False), ("k.pop(t, c.missing)", False)):
+                f = Path(d) / "s.js"
+                f.write_text("function draw(g, t, c, k) {" + body + "}")
+                r = subprocess.run(["node", ROOT / "studio/try_scene.js", f, o], capture_output=True, text=True)
+                self.assertEqual(r.returncode == 0, ok, r.stderr)
 
 
 class Framing(unittest.TestCase):

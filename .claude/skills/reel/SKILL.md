@@ -23,8 +23,12 @@ Run everything through `./bin/studio` from the project folder. Never edit files 
 
 If the user did not say, pick one and tell them which.
 
+And choose the style:
+- `full`: the speaker fills the screen. Best for footage in 1080p or better, and emotional moments.
+- `panel`: logo on top, wide video in the middle, a big headline below. Best for explaining a topic, wide or 720p footage, and reels that should look like a series. Graphics and scenes take over the video while the voice carries on.
+
 ## 3. Create it
-`./bin/studio new "<video>" 12:30-13:15 --type animated --name ai-jobs` (add `--exact` if they insist on the exact times; list several ranges to join them). Read the words it prints.
+`./bin/studio new "<video>" 12:30-13:15 --type animated --style panel --name ai-jobs` (add `--exact` if they insist on the exact times; list several ranges to join them). Read the words it prints.
 
 ## 4. Fill in `animations:` in the new reel.yaml
 See [recipe.md](recipe.md) for every option. Rules:
@@ -33,6 +37,8 @@ See [recipe.md](recipe.md) for every option. Rules:
 - Numbers, names and claims on screen must match what is said. If the speaker seems factually wrong, tell the user; don't put it on screen.
 - Never invent a name or job title for `name`. Ask.
 - Add misheard words to `captions.fixes`, or to `fixes:` in brand/brand.yaml if it will happen again.
+- To explain a process or story, write a custom scene: see [scenes.md](scenes.md). For reels with several, first list which lines could become scenes and what each would show, let the user choose, then build only those. Keep the speaker on screen for roughly half the reel.
+- The panel style needs `headline:` (2-4 short lines; ask the user, or suggest one). For an announcement ending, use `end_card: {lines: [...]}`. Warn that words like "tonight" go out of date.
 - For special graphics beyond these, the `ghost-editor` skill has styles to learn from. Do not copy its memes, music or sounds: their licences are not cleared.
 
 ### Real footage

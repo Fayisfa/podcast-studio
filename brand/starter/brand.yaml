@@ -9,6 +9,17 @@ colors:
   dark: "#15171C"         # cards and end card
   light: "#FFFFFF"        # text on dark
 
+  third: "#4CC9F0"        # extra colour for scenes
+
+# The "panel" style: logo on top, video in the middle, headline below
+panel:
+  background: "#0E1A24"
+  # All optional; files go in brand/
+  # header_image: header.png            1080x400 picture instead of the plain logo
+  # background_image: texture.png
+  # logo_video: logo.mp4                logo animation, played now and then in the top panel
+  # headline_colors: ["#1D4E89", null, "#FFD166"]   box behind each headline line
+
 fonts:
   bold: BricolageGrotesque-ExtraBold.ttf   # in brand/fonts/
   regular: BricolageGrotesque-Bold.ttf

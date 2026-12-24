@@ -1,5 +1,5 @@
 """The reel recipe (reel.yaml): creating it, checking it, and working out what happens when."""
-import difflib, hashlib, re, shutil
+import difflib, hashlib, json, re, shutil
 from pathlib import Path
 from .util import *
 from .prepare import prepare, sentences
@@ -9,7 +9,11 @@ LAYOUTS = {"auto", "follow", "split", "fit"}
 # animation -> (needed fields, default seconds on screen)
 KINDS = {"title": (["text"], 3), "name": (["text"], 3.5), "number": (["value"], 2.6), "keyword": (["text"], 1.8),
          "quote": (["text"], 3.5), "list": (["items"], 4.5), "image": (["file"], 3), "flow": (["items"], 4.5),
-         "compare": (["left", "right"], 4), "definition": (["term", "text"], 4), "clip": (["file"], 3)}
+         "compare": (["left", "right"], 4), "definition": (["term", "text"], 4), "clip": (["file"], 3), "scene": (["file"], 8)}
+STYLES = {"full", "panel"}
+# in the panel style these take over the picture while the voice carries on
+STAGE = {"scene", "number", "quote", "list", "image", "flow", "compare", "definition", "clip"}
+SOUNDS = {"pop", "tick", "swoosh", "hit", "error", "success", "none"}
 FILLERS = {"um", "uh", "umm", "uhh", "erm", "hmm"}
 
 
@@ -29,7 +33,7 @@ def reel_dir(video, name):
     return ROOT / "reels" / slug(video) / slug(name)
 
 
-def new(video, rng, name=None, kind="mixed", exact=False):
+def new(video, rng, name=None, kind="mixed", exact=False, style="full"):
     meta, tr, _ = prepare(video)
     dur = meta["duration"]
     segs = []
@@ -41,6 +45,8 @@ def new(video, rng, name=None, kind="mixed", exact=False):
         if abs(a2 - a) > .3 or abs(b2 - b) > .3:
             print(f"Moved {clock(a)}-{clock(b)} to {clock(a2)}-{clock(b2)} so it starts and ends on whole sentences.")
         segs.append({"from": round(max(0, a2 - .08), 2), "to": round(min(dur, b2 + .15), 2)})
+    if style not in STYLES:
+        fail(f"Style must be one of: {', '.join(sorted(STYLES))}")
     if kind not in TYPES:
         fail(f"Reel type must be one of: {', '.join(sorted(TYPES))}")
     stem = Path(meta["video_path"]).stem
@@ -55,8 +61,8 @@ def new(video, rng, name=None, kind="mixed", exact=False):
         fail(f"{d.relative_to(ROOT)} already exists. Change its reel.yaml, or pick another name.")
     (d / "versions").mkdir(parents=True)
     save_yaml(d / "reel.yaml", {
-        "video": meta["video_path"], "type": kind, "segments": segs, "layout": "auto",
-        "trim_pauses": 0 if len(segs) == 0 else .7, "remove_fillers": True,
+        "video": meta["video_path"], "type": kind, "style": style, "headline": [], "segments": segs, "layout": "auto",
+        "trim_pauses": .7, "remove_fillers": True,
         "captions": {"show": True, "fixes": {}}, "animations": [],
         "music": None, "progress_bar": True, "end_card": True})
     total = sum(s["to"] - s["from"] for s in segs)
@@ -114,7 +120,9 @@ def to_output(t, keeps):
     return None
 
 
-def locate(phrase, words, nth=1):
+def locate(phrase, words, nth=1, after=0):
+    everything = words
+    words = [w for w in words if w["a"] >= after - .01]
     want = [norm(x) for x in str(phrase).split() if norm(x)]
     have = [norm(w["w"]) for w in words]
     hits = [i for i in range(len(have) - len(want) + 1) if have[i:i + len(want)] == want] if want else []
@@ -123,7 +131,7 @@ def locate(phrase, words, nth=1):
     close = difflib.get_close_matches(want[0] if want else "", sorted(set(have)), 4, .55)
     said = f"only said {len(hits)} time(s)" if hits else "not said"
     fail(f"\"{phrase}\" is {said} in this clip." + (f" Similar words that are: {', '.join(close)}." if close else "") +
-         " The clip says:\n  " + " ".join(w["w"] for w in words))
+         " The clip says:\n  " + " ".join(w["w"] for w in everything))
 
 
 def plan(d):
@@ -137,6 +145,14 @@ def plan(d):
         fail(f"type: must be one of {', '.join(sorted(TYPES))}")
     if spec.get("layout", "auto") not in LAYOUTS:
         fail(f"layout: must be one of {', '.join(sorted(LAYOUTS))}")
+    if spec.get("style", "full") not in STYLES:
+        fail(f"style: must be one of {', '.join(sorted(STYLES))}")
+    panel = spec.get("style") == "panel"
+    head = spec.get("headline") or []
+    head = [head] if isinstance(head, str) else head
+    if panel and not 1 <= len(head) <= 4:
+        fail("The panel style needs a headline: of 1 to 4 short lines.")
+    spec["headline"] = [str(x) for x in head]
     meta, tr, wd = prepare(spec["video"])
     for s in spec["segments"]:
         if parse_time(s["to"]) <= parse_time(s["from"]) or parse_time(s["to"]) > meta["duration"] + .5:
@@ -179,6 +195,10 @@ def plan(d):
         if x["t"] >= speech:
             fail(f"Animation {n} starts at {x['t']}s but the reel's speech is {speech:.1f}s long.")
         x["end"] = min(speech, x["t"] + float(x.get("hold", KINDS[k][1])))
+        if x.get("until"):
+            x["end"] = locate(x["until"], words, 1, x["t"] + .3)
+        if k == "scene":
+            scene(x, n, d, words, spec, b)
         if k in ("image", "clip"):
             x["path"] = str(inside(ROOT / "assets" / ("images" if k == "image" else "clips"), x["file"]))
             if not Path(x["path"]).is_file():
@@ -202,6 +222,9 @@ def plan(d):
                 if p["end"] > q["t"]:
                     warn(f"'{p['kind']}' and '{q['kind']}' at {q['t']:.1f}s are very close; the second waits a moment.")
                     q["end"] = min(speech, max(q["end"], p["end"] + 1.2)); q["t"] = p["end"] + .05
+    for x in anims:
+        if x["kind"] == "scene":
+            x["sounds"] = [(t, s) for t, s in x["sounds"] if t < x["end"]]
     has = {x["kind"] for x in anims}
     if kind == "footage" and "clip" not in has:
         warn("This is a footage reel but it has no 'clip' yet.")
@@ -211,24 +234,65 @@ def plan(d):
         warn("This is a clean reel but it has graphics or clips.")
     if len(anims) > speech / 4 + 1:
         warn(f"{len(anims)} effects in {speech:.0f}s is busy. Consider removing some.")
-    end = 2.2 if spec.get("end_card", True) else 0
+    card = spec.get("end_card", True)
+    if not isinstance(card, (bool, dict)) and card is not None:
+        fail("end_card: must be true, false, or have lines: under it.")
+    end = float(card.get("hold", 2.2 + .9 * len(card.get("lines") or []))) if isinstance(card, dict) else 2.2 if card else 0
+    end = round(end * FPS) / FPS
     return {"spec": spec, "brand": b, "meta": meta, "keeps": keeps, "words": words, "anims": anims, "speech": speech,
+            "end_lines": [str(x) for x in (card.get("lines") or [])] if isinstance(card, dict) else [],
             "total": round(speech + end, 4), "exact_words": tr["exact_words"], "work": wd}
 
 
+def scene(x, n, d, words, spec, b):
+    """Work out when a hand-drawn scene's cues happen, and try it out before any rendering."""
+    f = inside(d / "scenes", x["file"])
+    if not f.is_file():
+        fail(f"Animation {n}: {x['file']} is not in {(d / 'scenes').relative_to(ROOT)}/.")
+    x["path"], x["cue_t"], x["sounds"], last = str(f), {}, [], x["t"]
+    for name, c in (x.get("cues") or {}).items():
+        c = c if isinstance(c, dict) else {"at": c} if isinstance(c, (int, float)) else {"on": c}
+        said = c.get("on", c.get(True))
+        if said is None and c.get("at") is None:
+            fail(f"Animation {n}: cue '{name}' needs the words it happens on, or seconds from the start of the scene.")
+        # each cue is looked for after the one before it, so repeated words are found in order
+        t = locate(said, words, int(c.get("nth", 1)), last) if said is not None else x["t"] + float(c["at"])
+        t += float(c.get("shift", 0))
+        if not x["t"] <= t < x["end"]:
+            fail(f"Animation {n}: cue '{name}' happens at {t:.1f}s, outside the scene ({x['t']:.1f}-{x['end']:.1f}s).")
+        last = max(last, t) if said is not None else last
+        x["cue_t"][str(name)] = round(t - x["t"], 3)
+        s = c.get("sound", "pop")
+        if s not in SOUNDS:
+            fail(f"Animation {n}: sound '{s}' must be one of {', '.join(sorted(SOUNDS))}.")
+        x["sounds"].append((t, s))
+    _, _, w, h = frame_of(spec)
+    x["size"] = {"W": w, "H": h, "safe": 595 if h < H else 1340}
+    run(["node", ROOT / "studio/try_scene.js", f, json.dumps(x["size"] | {"cues": x["cue_t"], "dur": x["end"] - x["t"], "colors": b["colors"]})])
+
+
 def signature(d, p):
-    h = hashlib.sha1((d / "reel.yaml").read_bytes() + (ROOT / "brand/brand.yaml").read_bytes())
+    h = hashlib.sha1(state(d) + (ROOT / "brand/brand.yaml").read_bytes())
     for x in p["anims"]:
         if "path" in x:
             st = Path(x["path"]).stat(); h.update(f"{x['path']}{st.st_size}{st.st_mtime}".encode())
     return h.hexdigest()
 
 
+def state(d):
+    """Everything that makes up a version: the recipe and its hand-drawn scenes."""
+    f = d if d.suffix == ".yaml" else d / "reel.yaml"
+    sc = f.with_suffix("") if f.parent.name == "versions" else d / "scenes"
+    return f.read_bytes() + b"".join(x.name.encode() + x.read_bytes() for x in sorted(sc.glob("*.js")))
+
+
 def remember(d):
     v = sorted((d / "versions").glob("v*.yaml"))
-    if not v or v[-1].read_bytes() != (d / "reel.yaml").read_bytes():
+    if not v or state(v[-1]) != state(d):
         n = int(v[-1].stem[1:]) + 1 if v else 1
         shutil.copy(d / "reel.yaml", d / "versions" / f"v{n:03d}.yaml")
+        if (d / "scenes").is_dir():
+            shutil.copytree(d / "scenes", d / "versions" / f"v{n:03d}")
 
 
 def restore(d, version=None):
@@ -237,10 +301,11 @@ def restore(d, version=None):
     if version:
         pick = d / "versions" / f"v{int(str(version).lstrip('v')):03d}.yaml"
     else:
-        cur = (d / "reel.yaml").read_bytes()
-        same = [i for i, x in enumerate(v) if x.read_bytes() == cur]
+        same = [i for i, x in enumerate(v) if state(x) == state(d)]
         pick = v[same[0] - 1] if same and same[0] > 0 else None
     if not pick or not pick.exists():
         fail("There is no earlier version to go back to.")
     shutil.copy(pick, d / "reel.yaml")
+    if pick.with_suffix("").is_dir():
+        shutil.copytree(pick.with_suffix(""), d / "scenes", dirs_exist_ok=True)
     print(f"Went back to {pick.stem}. Make a new preview to see it.")
