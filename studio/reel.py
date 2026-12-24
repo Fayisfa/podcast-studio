@@ -221,10 +221,13 @@ def plan(d):
                 p["end"] = max(p["t"] + .8, q["t"] - .05)
                 if p["end"] > q["t"]:
                     warn(f"'{p['kind']}' and '{q['kind']}' at {q['t']:.1f}s are very close; the second waits a moment.")
-                    q["end"] = min(speech, max(q["end"], p["end"] + 1.2)); q["t"] = p["end"] + .05
+                    late = p["end"] + .05 - q["t"]
+                    q["end"] = min(speech, max(q["end"], p["end"] + 1.2)); q["t"] += late
+                    if q["kind"] == "scene":                # it starts later, but its moments stay on their words
+                        q["cue_t"] = {k: round(max(0, v - late), 3) for k, v in q["cue_t"].items()}
     for x in anims:
         if x["kind"] == "scene":
-            x["sounds"] = [(t, s) for t, s in x["sounds"] if t < x["end"]]
+            x["sounds"] = [(t, s) for t, s in x["sounds"] if x["t"] <= t < x["end"]]
     has = {x["kind"] for x in anims}
     if kind == "footage" and "clip" not in has:
         warn("This is a footage reel but it has no 'clip' yet.")
@@ -306,6 +309,8 @@ def restore(d, version=None):
     if not pick or not pick.exists():
         fail("There is no earlier version to go back to.")
     shutil.copy(pick, d / "reel.yaml")
+    for x in (d / "scenes").glob("*.js"):                   # remember() has just saved these
+        x.unlink()
     if pick.with_suffix("").is_dir():
         shutil.copytree(pick.with_suffix(""), d / "scenes", dirs_exist_ok=True)
     print(f"Went back to {pick.stem}. Make a new preview to see it.")

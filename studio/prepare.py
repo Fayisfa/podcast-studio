@@ -1,5 +1,5 @@
 """Once per episode: check the file and make a word-timed transcript. Saved, and resumed if interrupted."""
-import hashlib, re, shutil
+import contextlib, fcntl, hashlib, re, shutil
 from collections import Counter
 from pathlib import Path
 from .util import *
@@ -116,7 +116,7 @@ def transcribe(wav, dur, wd, translate):
     if lang != "en" and not translate:
         fail(f"The speech sounds like '{lang}', not English. For English captions run:\n"
              f"  ./setup.sh --translate   (once)\n  ./bin/studio prepare <video> --translate\n"
-             f"If it really is English, set language: en in brand/brand.yaml.")
+             f"If that is the wrong language, set language: in brand/brand.yaml (en, hi, ml...).")
     mode = "translate" if lang != "en" else "transcribe"
     quiet = silences(wav)
     cuts = [0.0]
@@ -130,10 +130,10 @@ def transcribe(wav, dur, wd, translate):
     words = []
     terms = ", ".join(cfg.get("terms") or [])
     for i, (a, b) in enumerate(zip(cuts, cuts[1:])):
-        out = parts / f"{mode}-{i:03d}"
+        out = parts / f"{mode}-{lang}-{i:03d}"
         if not out.with_suffix(".json").exists():
             print(f"Listening to {clock(a)} - {clock(b)}  ({i + 1} of {len(cuts) - 1})", flush=True)
-            clip, tmp = parts / "clip.wav", parts / "partial"
+            clip, tmp = parts / f"clip-{lang}-{i:03d}.wav", parts / f"partial-{lang}-{i:03d}"
             run(["ffmpeg", "-v", "error", "-y", "-ss", a, "-t", b - a, "-i", wav, clip])
             cmd = ["whisper-cli", "-m", model("large-v3" if mode == "translate" else "large-v3-turbo"), "-f", clip,
                    "-l", lang, "-oj", "-of", tmp, "-np", "-mc", 0]
@@ -145,10 +145,27 @@ def transcribe(wav, dur, wd, translate):
     return {"language": lang, "mode": mode, "exact_words": mode == "transcribe", "words": clean(words), "silences": quiet}
 
 
+@contextlib.contextmanager
+def one_at_a_time(wd):
+    """Two sessions reading the same episode would mix up each other's files, so the second one waits."""
+    with open(wd / "busy.lock", "w") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("This episode is already being read by another session. Waiting for it to finish.", flush=True)
+            fcntl.flock(f, fcntl.LOCK_EX)
+        yield                                                # let go when the file closes, even after a crash
+
+
 def prepare(name, translate=False):
     video = find_video(name)
     wd = workdir(video)
     wd.mkdir(parents=True, exist_ok=True)
+    with one_at_a_time(wd):
+        return read_episode(video, wd, translate)
+
+
+def read_episode(video, wd, translate):
     meta_p, tr_p = wd / "meta.json", wd / "transcript.json"
     if meta_p.exists():
         meta = load_json(meta_p)
@@ -168,7 +185,14 @@ def prepare(name, translate=False):
         if info["hdr"]:
             warn("This is an HDR video. Colours may look washed out; export a standard (SDR) copy for best results.")
     meta["video_path"] = str(video)
-    if not tr_p.exists():
+    want, redo = brand().get("language", "auto"), False
+    translate = translate or want not in ("auto", "en")
+    if tr_p.exists():
+        old = load_json(tr_p)["language"]
+        redo = want != "auto" and want != old
+        if redo:
+            print(f"This episode was read as '{old}', but your brand settings say '{want}'. Reading it again.", flush=True)
+    if redo or not tr_p.exists():
         if shutil.disk_usage(ROOT).free < 5e9:
             fail("Less than 5 GB of free disk space. Free some space first.")
         wav = wd / "voice.wav"

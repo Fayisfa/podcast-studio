@@ -9,6 +9,7 @@ segments:                   # one or more parts, joined in this order
 - {from: 750.2, to: 795.6}  # seconds, or 12:30
 layout: auto                # auto and follow: crop to whoever is speaking
                             # split: two people stacked | fit: whole picture on a blurred background (slides)
+video_logo: null            # leave this line out to use the brand setting; null if this episode has no logo in its picture
 trim_pauses: 0.7            # shorten silences longer than this; 0 keeps them
 remove_fillers: true        # um, uh
 captions:

@@ -1,6 +1,7 @@
 """Fast checks that need no video, model or network."""
 import contextlib, io, json, shutil, subprocess, sys, tempfile, unittest
 from pathlib import Path
+from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from studio import compose, prepare, reel, reframe
 from studio.util import *
@@ -78,6 +79,105 @@ class Versions(unittest.TestCase):
             self.assertEqual((d / "reel.yaml").read_text(), "a: 1")
             reel.restore(d, "2")
             self.assertEqual((d / "reel.yaml").read_text(), "a: 2")
+
+
+class UndoScenes(unittest.TestCase):
+    def test_undo_brings_back_the_exact_scenes(self):
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            d = Path(t)
+            (d / "versions").mkdir()
+            (d / "scenes").mkdir()
+            for i, s in enumerate("abc", 1):
+                (d / "reel.yaml").write_text(f"v: {i}")
+                (d / "scenes" / f"{s}.js").write_text(s)
+                reel.remember(d)
+            for want, scenes in (("v: 2", ["a.js", "b.js"]), ("v: 1", ["a.js"])):
+                reel.restore(d)
+                self.assertEqual((d / "reel.yaml").read_text(), want)
+                self.assertEqual(sorted(x.name for x in (d / "scenes").glob("*")), scenes)
+            reel.restore(d, "3")
+            self.assertEqual(len(list((d / "scenes").glob("*"))), 3)
+
+
+class Language(unittest.TestCase):
+    def test_read_again_only_when_the_language_setting_changes(self):
+        calls = []
+        def listen(wav, dur, wd, translate):
+            calls.append(translate)
+            return {"language": lang, "mode": "translate", "exact_words": False, "words": [{"w": "hi", "a": 0, "b": 1}], "silences": []}
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            wd = Path(t)
+            (wd / "meta.json").write_text(json.dumps({"duration": 9}))
+            (wd / "voice.wav").write_text("")
+            with mock.patch.multiple(prepare, find_video=lambda n: wd / "v.mp4", workdir=lambda v: wd, transcribe=listen):
+                for lang, setting, runs in (("ta", "auto", 1), ("ta", "auto", 1), ("ml", "ml", 2), ("ml", "ml", 2), ("ml", "auto", 2)):
+                    with mock.patch.object(prepare, "brand", lambda: {"language": setting}):
+                        self.assertEqual(prepare.prepare("v")[1]["language"], lang)
+                    self.assertEqual(len(calls), runs)
+        self.assertEqual(calls, [False, True])
+
+
+class OneAtATime(unittest.TestCase):
+    def test_second_reader_waits_for_the_first(self):
+        code = "import sys, pathlib; from studio.prepare import one_at_a_time\nwith one_at_a_time(pathlib.Path(sys.argv[1])): print('in', flush=True)"
+        with tempfile.TemporaryDirectory() as t:
+            with prepare.one_at_a_time(Path(t)):
+                r = subprocess.Popen([sys.executable, "-c", code, t], cwd=ROOT, stdout=subprocess.PIPE, text=True)
+                self.assertIn("Waiting", r.stdout.readline())
+                self.assertIsNone(r.poll())
+            self.assertEqual(r.communicate(timeout=10)[0].strip(), "in")
+            self.assertEqual(r.returncode, 0)
+
+
+class SceneTiming(unittest.TestCase):
+    def test_a_delayed_scene_stays_on_its_words(self):
+        ws = words("one two three four five six seven eight nine ten eleven twelve", 1)
+        seven = ws[6]["a"]
+        with tempfile.TemporaryDirectory(dir=reel.ROOT / "work") as t, contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            d = Path(t)
+            (d / "scenes").mkdir()
+            (d / "scenes/s.js").write_text("function draw(g, t, c, k) {}")
+            reel.save_yaml(d / "reel.yaml", {"video": "v", "type": "animated", "segments": [{"from": 0, "to": 12}], "trim_pauses": 0, "animations": [
+                {"kind": "number", "value": "4", "at": ws[4]["a"] - .4, "hold": 2},
+                {"kind": "scene", "file": "s.js", "on": "five", "hold": 5, "cues": {"x": "seven"}}]})
+            with mock.patch.object(reel, "prepare", lambda v: ({"duration": 12}, {"words": ws, "silences": [], "exact_words": True}, d)), \
+                    mock.patch.object(reel, "run", lambda *a, **k: None):
+                s = next(a for a in reel.plan(d)["anims"] if a["kind"] == "scene")
+        self.assertGreater(s["t"], ws[4]["a"] + .1)
+        self.assertAlmostEqual(s["t"] + s["cue_t"]["x"], seven, 1)
+
+
+class EpisodeLogo(unittest.TestCase):
+    P = {"spec": {}, "brand": {"video_logo": {"left": 10, "top": 79, "right": 24, "bottom": 89}},
+         "meta": {"width": 1280, "height": 720, "bars": [1280, 632, 0, 44]}}
+
+    def test_position_allows_for_black_bars(self):
+        self.assertEqual([round(v) for v in reframe.logo_box(self.P, 1280, 632)], [128, 525, 307, 597])
+        self.assertIsNone(reframe.logo_box(self.P | {"spec": {"video_logo": None}}, 1280, 632))
+
+    def test_crop_never_slices_the_logo(self):
+        mark = reframe.logo_box(self.P, 1280, 632)
+        for fw, fh in ((1080, 800), (1080, 1920)):
+            for x in range(200, 1000, 40):
+                for path in (None, reframe.np.linspace(x, x + 120, 50)):
+                    s = {"mode": "follow", "boxes": [[x, 100, 150, 150]], "path": path}
+                    reframe.avoid(s, 1280, 632, fw / fh, mark)
+                    if "zoom" not in s:
+                        continue                                # no good framing exists; left as it was
+                    (a, y, cw, ch), _ = reframe.views(s, 1280, 632, fw, fh)[0]
+                    self.assertTrue(a >= 0 and a + cw <= 1280.01)
+                    self.assertTrue(a >= mark[2] - .01 or a + cw <= mark[0] + .01 or a <= mark[0] and a + cw >= mark[2] or y + ch <= mark[1], (fw, x, a, cw))
+                    self.assertTrue(.2 < (x + 75 - a) / cw < .8 or a < 1 or a + cw > 1279)
+
+
+class Updates(unittest.TestCase):
+    def test_missing_package_is_explained(self):
+        r = subprocess.run([sys.executable, "-c", "import sys, runpy; sys.modules['fontTools'] = None; sys.argv = ['studio', 'doctor']; runpy.run_module('studio', run_name='__main__')"],
+                           cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("./setup.sh --no-models", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
 
 
 class PanelStyle(unittest.TestCase):

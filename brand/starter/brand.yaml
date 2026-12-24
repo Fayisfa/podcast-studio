@@ -1,7 +1,7 @@
 # The look and voice of your show. Every reel uses this file.
 name: My Podcast
 logo: logo.png            # in brand/
-language: auto            # auto, or en to skip the language check
+language: auto            # auto, or the language spoken, like en, hi, ml. Set it if auto guesses wrong
 
 colors:
   accent: "#FFC83D"       # captions highlight, big numbers
@@ -23,6 +23,9 @@ panel:
 fonts:
   bold: BricolageGrotesque-ExtraBold.ttf   # in brand/fonts/
   regular: BricolageGrotesque-Bold.ttf
+
+# If your episodes already have a logo in the picture, say where, in % of the picture, so reels don't slice it
+# video_logo: {left: 5, top: 80, right: 20, bottom: 92}
 
 captions:
   size: 72

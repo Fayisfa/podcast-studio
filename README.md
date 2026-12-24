@@ -39,6 +39,9 @@ In Claude, type `/brand` and give it your show's name, logo, colours, and any na
 
 Example: `/reel ep012.mp4 5:10-5:40 8:02-8:35 panel style, title "Why sleep matters", explain the steps with animations, end with "New episode Friday"`
 
+## After an update
+If you `git pull` a newer version, run `./setup.sh --no-models` once. It adds any new packages and keeps your models, branding and reels.
+
 ## Folders
 | Folder | What goes in it |
 |---|---|

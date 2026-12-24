@@ -1,7 +1,13 @@
 import argparse, shutil, sys
-from . import reel
-from .prepare import EXT, find_video, prepare, sentences
-from .util import *
+try:
+    from . import make, reel
+    from .prepare import EXT, find_video, prepare, sentences
+    from .util import *
+except ModuleNotFoundError as e:
+    if (e.name or "").startswith("studio"):
+        raise
+    sys.exit(f"PROBLEM: this version needs a package that is not installed yet ({e.name}). This can happen after an update.\n"
+             "Run this once, then try again:\n  ./setup.sh --no-models")
 
 
 def doctor(_):
@@ -61,7 +67,6 @@ def main():
     x = s.add_parser("new", help="start a reel"); x.add_argument("video"); x.add_argument("range", nargs="+"); x.add_argument("--name")
     x.add_argument("--type", default="mixed"); x.add_argument("--style", default="full"); x.add_argument("--exact", action="store_true", help="do not move to whole sentences")
     x.set_defaults(f=lambda a: reel.new(a.video, a.range, a.name, a.type, a.exact, a.style) and None)
-    from . import make
     for n, fn, h in (("preview", make.preview, "quick low-resolution version"), ("final", make.final, "full quality, after the preview is approved")):
         x = s.add_parser(n, help=h); x.add_argument("reel"); x.set_defaults(f=lambda a, fn=fn: fn(reel.find_reel(a.reel)))
     x = s.add_parser("undo", help="go back to an earlier version"); x.add_argument("reel"); x.add_argument("version", nargs="?")

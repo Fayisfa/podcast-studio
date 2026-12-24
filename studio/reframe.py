@@ -174,6 +174,44 @@ def window(box, w, h, ar, zoom=1.0):
     return min(max(0, cx - cw / 2), w - cw), min(max(0, cy - ch / 2), h - ch), cw, ch
 
 
+def logo_box(p, w, h):
+    """Where the logo that is already in the episode sits, as (left, top, right, bottom) in the cut clip. None if there is none."""
+    v = p["spec"].get("video_logo", p["brand"].get("video_logo"))
+    if not v:
+        return None
+    try:
+        x0, y0, x1, y1 = (float(v[k]) / 100 for k in ("left", "top", "right", "bottom"))
+    except (KeyError, TypeError, ValueError):
+        fail("video_logo: needs left, top, right and bottom, in % of the picture.")
+    m = p["meta"]
+    bw, bh, bx, by = m.get("bars") or [m["width"], m["height"], 0, 0]
+    kx, ky = w / bw, h / bh
+    return (x0 * m["width"] - bx) * kx, (y0 * m["height"] - by) * ky, (x1 * m["width"] - bx) * kx, (y1 * m["height"] - by) * ky
+
+
+def avoid(s, w, h, ar, mark):
+    """Limit where a speaker's crop may go, so it doesn't slice the episode's own logo. Zooms in slightly if that is needed."""
+    path = s.get("path")
+    box = s["boxes"][0]
+    cs = [box[0] + box[2] / 2] if path is None else [float(np.percentile(path, q)) for q in (5, 50, 95)]
+    l, top, r, bottom = mark
+    for zoom in (1, 1.1, 1.2, 1.3):
+        _, y, cw, ch = window(box, w, h, ar, zoom)
+        left = [min(max(0, c - cw / 2), w - cw) for c in cs]
+        if bottom <= y or top >= y + ch or all(x >= r or x + cw <= l or (x <= l and x + cw >= r and zoom == 1) for x in left):
+            s["zoom"] = zoom
+            return
+        fits = []
+        for whole, lo, hi in ((0, r, w - cw), (0, 0, l - cw), (1, max(0, r - cw), min(l, w - cw))):
+            if 0 <= lo <= hi:
+                at = [(c - min(max(x, lo), hi)) / cw for c, x in zip(cs, left)]
+                if min(at) >= .25 and max(at) <= .75:       # the speaker must stay well inside the picture
+                    fits.append((whole, max(abs(v - .5) for v in at), lo, hi))
+        if fits:
+            s["zoom"], s["limit"] = zoom, min(fits)[2:]
+            return
+
+
 def views(s, w, h, W=W, H=H):
     """[(source window, output rectangle)] for one span."""
     if s["mode"] == "whole":
@@ -187,7 +225,9 @@ def views(s, w, h, W=W, H=H):
             out.append((window(b, w, h, W / (H / 2), zoom), (0, i * H // 2, W, H // 2)))
         return out
     if s["mode"] == "follow":
-        return [(window(s["boxes"][0] if s["boxes"] else None, w, h, W / H), (0, 0, W, H))]
+        x, y, cw, ch = window(s["boxes"][0] if s["boxes"] else None, w, h, W / H, s.get("zoom", 1))
+        lo, hi = s.get("limit", (0, w - cw))
+        return [((min(max(x, lo), hi), y, cw, ch), (0, 0, W, H))]
     k = min(W / w, H / h)
     ww, hh = round(w * k), round(h * k)
     return [((0, 0, w, h), ((W - ww) // 2, max(0, (H - hh) // 2 - (120 if H > W else 0)), ww, hh))]
@@ -215,7 +255,8 @@ def draw(img, s, w, h, push, f=0, W=W, H=H):
         if s["mode"] == "follow":                             # a slow push-in keeps a still shot alive
             z = 1 + .035 * push
             if s.get("path") is not None:
-                x = min(max(0, float(s["path"][min(f, len(s["path"]) - 1)]) - cw / 2), w - cw)
+                lo, hi = s.get("limit", (0, w - cw))
+                x = min(max(lo, float(s["path"][min(f, len(s["path"]) - 1)]) - cw / 2), hi)
             x, y, cw, ch = x + cw * (1 - 1 / z) / 2, y + ch * (1 - 1 / z) * .4, cw / z, ch / z
         m = np.float32([[ow / cw, 0, -x * ow / cw], [0, oh / ch, -y * oh / ch]])
         big = cw > ow * 1.3
@@ -261,6 +302,10 @@ def base(p, src, out):
     panel = fh < H
     logo = panel_logo(p) if panel else []
     sp = spans(src, w, h, p["spec"].get("layout", "auto"), fw, fh)
+    mark = logo_box(p, w, h)
+    for s in sp if mark else []:
+        if s["mode"] == "follow" and s["boxes"]:
+            avoid(s, w, h, fw / fh, mark)
     total = round(p["total"] * FPS)
     clips = []
     for a in (x for x in p["anims"] if x["kind"] == "clip"):
