@@ -1,0 +1,1 @@
+{ "permissions": { "allow": ["Bash(./bin/studio:*)"], "deny": ["Edit(./originals/**)", "Write(./originals/**)"] } }

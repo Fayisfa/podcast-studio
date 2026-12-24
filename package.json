@@ -1,0 +1,7 @@
+{
+  "name": "podcast-studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Turn podcast episodes into reels from Claude Code",
+  "dependencies": { "gsap": "3.14.2", "hyperframes": "0.8.159" }
+}

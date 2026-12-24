@@ -1,0 +1,27 @@
+# The look and voice of your show. Every reel uses this file.
+name: My Podcast
+logo: logo.png            # in brand/
+language: auto            # auto, or en to skip the language check
+
+colors:
+  accent: "#FFC83D"       # captions highlight, big numbers
+  second: "#FF5A5F"       # labels, arrows
+  dark: "#15171C"         # cards and end card
+  light: "#FFFFFF"        # text on dark
+
+fonts:
+  bold: BricolageGrotesque-ExtraBold.ttf   # in brand/fonts/
+  regular: BricolageGrotesque-Bold.ttf
+
+captions:
+  size: 72
+  max_words: 4
+  uppercase: false
+
+sound_effects: true
+end_card_text: Watch the full episode
+
+# Names and technical words, spelled correctly. They help speech recognition.
+terms: []
+# Words that are always misheard:  heard: correct
+fixes: {}

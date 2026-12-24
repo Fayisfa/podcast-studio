@@ -1,0 +1,197 @@
+"""Captions and graphics, written as a web page that HyperFrames turns into video."""
+import html, json, os, re, shutil
+from .util import *
+
+SAFE_TOP, SAFE_BOTTOM = 230, 1560      # Instagram, TikTok and Shorts put their own buttons outside this
+HEIGHT = {"title": 270, "name": 160, "number": 360, "keyword": 190, "quote": 380, "image": 470, "compare": 360, "definition": 350}
+
+
+def esc(s):
+    return html.escape(str(s))
+
+
+def groups(words, cfg, exact):
+    out, cur = [], []
+    limit = int(cfg.get("max_words", 4)) + (0 if exact else 3)
+    for i, w in enumerate(words):
+        cur.append(w)
+        nxt = words[i + 1] if i + 1 < len(words) else None
+        if not nxt or len(cur) >= limit or len(" ".join(x["w"] for x in cur + [nxt])) > (24 if exact else 44) \
+                or nxt["a"] - w["b"] > .45 or re.search(r"[.?!,]$", w["w"]):
+            out.append(cur); cur = []
+    res = []
+    for i, g in enumerate(out):
+        end = g[-1]["b"] + .25
+        if i + 1 < len(out):
+            end = min(max(end, out[i + 1][0]["a"] if out[i + 1][0]["a"] - g[-1]["b"] < .5 else end), out[i + 1][0]["a"])
+        res.append((g, g[0]["a"], end))
+    return res
+
+
+def covered(top, height, t0, t1, spans, clips):
+    """How much of a face a band would cover between two times (0 = clear)."""
+    worst = 0
+    for s in spans:
+        if s["f0"] / FPS >= t1 or s["f1"] / FPS <= t0:
+            continue
+        if any(c["t"] <= max(t0, s["f0"] / FPS) and c["end"] >= min(t1, s["f1"] / FPS) and c.get("show", "full") == "full" for c in clips):
+            continue
+        for _, y, _, h in s["faces"]:
+            worst = max(worst, (min(top + height, y + h) - max(top, y)) / max(1, h))
+    for c in clips:
+        if c.get("show", "full") != "full" and c["t"] < t1 and c["end"] > t0:
+            y = c.get("y", 875)
+            worst = max(worst, (min(top + height, y + 495) - max(top, y)) / 495)
+    return max(0, worst)
+
+
+def place(options, height, t0, t1, spans, clips):
+    return min(options, key=lambda y: (round(covered(y, height, t0, t1, spans, clips), 1), options.index(y)))
+
+
+def card(a, i, d, bdir):
+    k = a["kind"]
+    items = lambda cls: "".join(f'<div class="{cls} it">{esc(x)}</div>' for x in a["items"])
+    if k == "title":
+        return f'<div class="title">{esc(a["text"])}</div>'
+    if k == "name":
+        role = f'<div class="role">{esc(a["role"])}</div>' if a.get("role") else ""
+        return f'<div class="name"><b>{esc(a["text"])}</b>{role}</div>'
+    if k == "number":
+        lab = f'<div class="lab">{esc(a["label"])}</div>' if a.get("label") else ""
+        m = re.fullmatch(r"(\D*)(\d+(?:\.\d+)?)(\D*)", str(a["value"]).replace(",", ""))
+        a["count"] = [m[1], float(m[2]), m[3], len(m[2].split(".")[1]) if "." in m[2] else 0, "," in str(a["value"])] if m else None
+        return f'<div class="card num"><div class="val">{esc(a["value"])}</div>{lab}</div>'
+    if k == "keyword":
+        return f'<div class="kw">{esc(a["text"])}</div>'
+    if k == "quote":
+        by = f'<div class="by">{esc(a["by"])}</div>' if a.get("by") else ""
+        return f'<div class="card quote"><div class="mark">&ldquo;</div>{esc(a["text"])}{by}</div>'
+    if k == "list":
+        head = f'<div class="head">{esc(a["title"])}</div>' if a.get("title") else ""
+        return f'<div class="card list">{head}{items("li")}</div>'
+    if k == "flow":
+        return '<div class="flow">' + '<div class="arrow it">&darr;</div>'.join(f'<div class="step it">{esc(x)}</div>' for x in a["items"]) + "</div>"
+    if k == "compare":
+        def side(v, c):
+            v = v if isinstance(v, dict) else {"title": v}
+            return f'<div class="side {c} it"><b>{esc(v["title"])}</b><span>{esc(v.get("text", ""))}</span></div>'
+        return f'<div class="cmp">{side(a["left"], "l")}<div class="vs it">vs</div>{side(a["right"], "r")}</div>'
+    if k == "definition":
+        return f'<div class="card def"><div class="term">{esc(a["term"])}</div>{esc(a["text"])}</div>'
+    if k == "image":
+        ext = os.path.splitext(a["path"])[1]
+        shutil.copy(a["path"], bdir / f"img{i}{ext}")
+        cap = f'<div class="lab">{esc(a["caption"])}</div>' if a.get("caption") else ""
+        return f'<div class="card pic"><img src="img{i}{ext}">{cap}</div>'
+
+
+def height(a):
+    k = a["kind"]
+    if k == "list":
+        return 90 + 92 * len(a["items"]) + (80 if a.get("title") else 0)
+    if k == "flow":
+        return 165 * len(a["items"]) - 50
+    return HEIGHT[k]
+
+
+CSS = """
+@font-face{font-family:Bold;src:url(bold.ttf)}@font-face{font-family:Reg;src:url(reg.ttf)}
+*{box-sizing:border-box;margin:0}body{margin:0;background:#000}
+#root{position:relative;width:1080px;height:1920px;overflow:hidden;font-family:Reg,sans-serif;color:var(--light)}
+#base{position:absolute;inset:0;width:1080px;height:1920px}
+.a{position:absolute;left:70px;width:940px;display:flex;justify-content:center;opacity:0}
+.cap{position:absolute;left:60px;width:960px;text-align:center;font-family:Bold;line-height:1.12;color:#fff;opacity:0;
+ text-shadow:0 0 14px rgba(0,0,0,.75),0 4px 10px rgba(0,0,0,.8);-webkit-text-stroke:10px rgba(0,0,0,.72);paint-order:stroke fill}
+.cap span{display:inline-block;margin:0 .13em}
+.card{background:var(--dark);border-radius:36px;padding:38px 46px;max-width:940px;box-shadow:0 18px 60px rgba(0,0,0,.45);font-size:50px;line-height:1.22}
+.title{font-family:Bold;font-size:78px;line-height:1.08;text-align:center;background:var(--accent);color:var(--dark);padding:26px 40px;border-radius:28px;text-wrap:balance}
+.name{background:var(--dark);border-left:14px solid var(--accent);border-radius:14px;padding:20px 36px;font-size:54px;margin-right:auto}
+.name b{font-family:Bold;font-weight:400}.role{font-size:36px;color:var(--accent);margin-top:2px}
+.num{text-align:center;min-width:520px}.val{font-family:Bold;font-size:190px;line-height:1;color:var(--accent);font-variant-numeric:tabular-nums}.lab{font-size:44px;margin-top:12px;text-align:center}
+.kw{font-family:Bold;font-size:116px;line-height:1;text-align:center;color:var(--accent);-webkit-text-stroke:16px var(--dark);paint-order:stroke fill}
+.quote{font-size:54px}.mark{font-family:Bold;font-size:130px;height:72px;line-height:1;color:var(--accent)}.by{font-size:36px;color:var(--accent);margin-top:18px}
+.list{min-width:720px}.head{font-family:Bold;font-size:52px;color:var(--accent);margin-bottom:14px}.li{padding:12px 0 12px 52px;position:relative;font-size:48px}
+.li:before{content:"";position:absolute;left:4px;top:30px;width:22px;height:22px;border-radius:6px;background:var(--accent)}
+.flow{display:flex;flex-direction:column;align-items:center}.step{font-family:Bold;font-size:50px;background:var(--dark);border:5px solid var(--accent);border-radius:24px;padding:18px 44px;text-align:center}
+.arrow{font-size:52px;line-height:62px;color:var(--second);font-family:Bold;text-shadow:0 2px 8px rgba(0,0,0,.7)}
+.cmp{display:flex;align-items:stretch;width:940px;position:relative}.side{flex:1;padding:40px 34px;border-radius:32px;font-size:40px;min-height:250px;text-align:center}
+.side b{display:block;font-family:Bold;font-weight:400;font-size:56px;margin-bottom:12px}.l{background:var(--dark);margin-right:10px}.r{background:var(--accent);color:var(--dark);margin-left:10px}
+.vs{position:absolute;z-index:2;left:425px;top:80px;width:90px;height:90px;border-radius:50%;background:var(--second);color:#fff;font-family:Bold;font-size:40px;display:flex;align-items:center;justify-content:center}
+.def{width:880px}.term{font-family:Bold;font-size:66px;color:var(--accent);margin-bottom:12px}
+.pic{padding:18px}.pic img{display:block;max-width:800px;max-height:380px;border-radius:22px;margin:auto}
+#bar{position:absolute;left:0;top:0;height:10px;width:1080px;background:var(--accent);transform-origin:0 0}
+#end{position:absolute;inset:0;background:var(--dark);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:70px;opacity:0}
+#end img{width:760px}#end div{font-family:Bold;font-size:60px;text-align:center;padding:0 90px}
+"""
+
+
+def build(p, spans, bdir):
+    b, sp = p["brand"], p["spec"]
+    c, f, cc = b["colors"], b["fonts"], b.get("captions") or {}
+    from .prepare import ROOT
+    shutil.copy(ROOT / "node_modules/gsap/dist/gsap.min.js", bdir / "gsap.min.js")
+    for k, n in (("bold", "bold.ttf"), ("regular", "reg.ttf")):
+        shutil.copy(inside(ROOT / "brand/fonts", f[k]), bdir / n)
+    clips = [a for a in p["anims"] if a["kind"] == "clip"]
+    tl, body, info = [], [], []
+    size = int(cc.get("size", 72)) if p["exact_words"] else int(cc.get("size", 72)) * .8
+    show = (sp.get("captions") or {}).get("show", True)
+    caps = []
+    for i, (g, t0, t1) in enumerate(groups(p["words"], cc, p["exact_words"]) if show else []):
+        y = place([1390, 1240, 890], 180, t0, t1, spans, clips)
+        caps.append((y, t0, t1))
+        ws = "".join(f'<span id="w{i}_{j}">{esc(w["w"].upper() if cc.get("uppercase") else w["w"])}</span>' for j, w in enumerate(g))
+        body.append(f'<div class="cap" id="c{i}" style="top:{y}px;font-size:{size}px">{ws}</div>')
+        tl.append(f'on("#c{i}",{t0:.3f},{t1:.3f});')
+        if p["exact_words"]:
+            for j, w in enumerate(g):
+                e = g[j + 1]["a"] if j + 1 < len(g) else t1
+                tl.append(f'hot("#w{i}_{j}",{w["a"]:.3f},{e:.3f});')
+    for i, a in enumerate(x for x in p["anims"] if x["kind"] != "clip"):
+        h = height(a)
+        floor = min([y for y, t0, t1 in caps if t0 < a["end"] and t1 > a["t"]] or [SAFE_BOTTOM]) - 24
+        opts = [y for y in ([SAFE_TOP] if a["kind"] == "title" else []) + [floor - h, 940, SAFE_TOP] if SAFE_TOP <= y <= floor - h] or [SAFE_TOP]
+        y = place(opts, h, a["t"], a["end"], spans, clips)
+        hide = covered(y, h, a["t"], a["end"], spans, clips)
+        if hide > .25:
+            warn(f"'{a['kind']}' at {a['t']:.1f}s covers part of a face. Try a shorter one, or another moment.")
+        info.append({"kind": a["kind"], "t": round(a["t"], 2), "end": round(a["end"], 2), "y": y, "face_covered": round(hide, 2)})
+        body.append(f'<div class="a" id="a{i}" style="top:{y}px;height:{h}px;align-items:center">{card(a, i, h, bdir)}</div>')
+        tl.append(f'pop("#a{i}",{a["t"]:.3f},{a["end"]:.3f});')
+        if a["kind"] in ("list", "flow", "compare"):
+            tl.append(f'each("#a{i} .it",{a["t"]:.3f},{min(.25 if a["kind"] == "compare" else .55, (a["end"] - a["t"]) * .5 / max(1, len(a.get("items", [1, 2])))):.3f});')
+        if a.get("count"):
+            tl.append(f'count("#a{i} .val",{json.dumps(a["count"])},{a["t"]:.3f});')
+    if sp.get("progress_bar", True):
+        body.append('<div id="bar"></div>')
+        tl.append(f'tl.fromTo("#bar",{{scaleX:0}},{{scaleX:1,duration:{p["speech"]},ease:"none"}},0);')
+    if sp.get("end_card", True):
+        logo = inside(ROOT / "brand", b["logo"])
+        if not logo.is_file():
+            fail(f"The logo {b['logo']} is not in brand/. Add it there, or set end_card: false in reel.yaml.")
+        shutil.copy(logo, bdir / f"logo{logo.suffix}")
+        body.append(f'<div id="end"><img src="logo{logo.suffix}"><div>{esc(sp.get("end_card_text") or b.get("end_card_text", ""))}</div></div>')
+        tl.append(f'tl.to("#end",{{opacity:1,duration:.25}},{p["speech"]});tl.fromTo("#end img",{{scale:.85}},{{scale:1,duration:.6,ease:"back.out(1.6)"}},{p["speech"]});')
+    vars_ = ";".join(f"--{k}:{v}" for k, v in c.items())
+    (bdir / "index.html").write_text(f"""<!DOCTYPE html><html><head><meta charset="utf-8"><style>:root{{{vars_}}}{CSS}</style><script src="gsap.min.js"></script></head><body>
+<div id="root" data-composition-id="main" data-start="0" data-width="{W}" data-height="{H}" data-duration="{p['total']}" data-fps="{FPS}">
+<video id="base" src="base.mp4" data-start="0" data-duration="{p['total']}" data-media-start="0" data-track-index="0" muted playsinline></video>
+{chr(10).join(body)}
+</div><script>
+const tl=gsap.timeline({{paused:true}});
+const on=(s,a,b)=>{{tl.set(s,{{opacity:1}},a);tl.set(s,{{opacity:0}},b)}};
+const hot=(s,a,b)=>{{tl.set(s,{{color:"{c['accent']}"}},a);tl.set(s,{{color:"#fff"}},b)}};
+const pop=(s,a,b)=>{{tl.fromTo(s,{{opacity:0,y:46,scale:.9}},{{opacity:1,y:0,scale:1,duration:.32,ease:"back.out(1.7)",immediateRender:false}},a);tl.to(s,{{opacity:0,y:-20,duration:.18}},Math.max(a+.34,b-.18))}};
+const each=(s,a,g)=>gsap.utils.toArray(s).forEach((e,i)=>tl.fromTo(e,{{opacity:0,x:-24}},{{opacity:1,x:0,duration:.25}},a+.12+i*g));
+const count=(s,[p,v,u,d,c],a)=>{{const o={{n:0}},e=document.querySelector(s);tl.to(o,{{n:v,duration:.8,ease:"power2.out",onUpdate:()=>{{e.textContent=p+(c?Number(o.n.toFixed(d)).toLocaleString("en-US"):o.n.toFixed(d))+u}}}},a)}};
+{chr(10).join(tl)}
+window.__timelines=window.__timelines||{{}};window.__timelines["main"]=tl;
+</script></body></html>""")
+    return info
+
+
+def render(bdir, out, quality):
+    env = os.environ | {"HYPERFRAMES_NO_TELEMETRY": "1", "DO_NOT_TRACK": "1", "HYPERFRAMES_NO_UPDATE_CHECK": "1"}
+    run([ROOT / "node_modules/.bin/hyperframes", "render", bdir, "-o", out, "-q", quality, "-f", FPS, "--sdr", "--quiet",
+         "--no-best-effort"], env=env, cwd=bdir)

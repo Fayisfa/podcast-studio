@@ -1,0 +1,30 @@
+# Media and generated files stay on your computer
+originals/*
+references/*
+reels/*
+work/*
+assets/clips/*
+assets/sfx/*.wav
+assets/images/*
+assets/music/*
+!**/README.md
+!**/.gitkeep
+# Your branding is yours: only the neutral starter is shared
+brand/*
+!brand/starter/
+!brand/fonts/
+brand/fonts/*
+!brand/fonts/BricolageGrotesque-*.ttf
+!brand/fonts/OFL.txt
+# Tools installed by setup.sh
+.venv/
+node_modules/
+models/
+.claude/skills/ghost-editor/
+.claude/skills/clipify/
+.claude/settings.local.json
+# Secrets
+.env
+.env.*
+__pycache__/
+.DS_Store
