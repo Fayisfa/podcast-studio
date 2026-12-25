@@ -26,6 +26,17 @@ In Claude, type `/brand` and give it your show's name, logo, colours, and any na
 ## Finish an episode
 When you are done with an episode, type `/finish ep012`. It shows what will be kept and removed, and waits for your yes. The final reels, with their covers and subtitles, go to `finished/ep012/`. Everything else from that episode, including the original video, goes to the Trash. After that its reels can't be changed unless you put the original back and make them again.
 
+## Animated reel from a script
+No footage needed. Type `/animate` with your script, or a file that holds it:
+
+`/animate scripts/my-idea.md, paper collage, English, no voice`
+
+- **Two looks:** `story` (drawn people in a place) and `collage` (torn paper).
+- **With a voice or without:** ElevenLabs, your own recording, or a free English voice. Without one, the words are animated with sound effects.
+- **English and Malayalam.**
+
+Claude first shows a storyboard, one picture per scene, then a preview, then makes the final. ElevenLabs needs its own account, connected to Claude, and uses that account's credits; you see the list and the cost before anything is sent. The results are in `reels/animated/<name>/`.
+
 ## Types of reel
 | Type | What you see |
 |---|---|
@@ -70,7 +81,7 @@ Videos, pictures and music stay on your computer; Git ignores them. Back up `ori
 ## Status
 This is an early version, developed on an Apple Silicon Mac. Linux is untested. Check captions before you post, especially translated ones.
 
-Everything runs on your computer except Claude itself, which reads the transcript and preview pictures.
+Everything runs on your computer except Claude itself, which reads the transcript and preview pictures, and ElevenLabs if you choose it for an animated reel.
 
 ## Not included yet
 Full-episode editing, several separate cameras, exactly square (1:1) and wide versions, automatic posting. See `docs/ROADMAP.md`.
@@ -79,4 +90,4 @@ Full-episode editing, several separate cameras, exactly square (1:1) and wide ve
 The code is [MIT](LICENSE). The Bricolage Grotesque font is under the [Open Font License](brand/fonts/OFL.txt). Tools and skills that setup downloads have their own licences. You are responsible for having the rights to the videos, music and pictures you use.
 
 ## Built with
-[HyperFrames](https://github.com/heygen-com/hyperframes), [GSAP](https://gsap.com), [whisper.cpp](https://github.com/ggml-org/whisper.cpp), [FFmpeg](https://ffmpeg.org), [OpenCV](https://opencv.org). Setup also adds two public skills for Claude to learn from: [ghost-editor](https://github.com/kurbaitaev/ghost-editor) and [clipify](https://github.com/louisedesadeleer/clipify). Following the speaker by mouth movement is an idea from clipify.
+[HyperFrames](https://github.com/heygen-com/hyperframes), [GSAP](https://gsap.com), [whisper.cpp](https://github.com/ggml-org/whisper.cpp), [FFmpeg](https://ffmpeg.org), [OpenCV](https://opencv.org). The animated reels follow HyperFrames' own drawing guides. Setup also adds two public skills for Claude to learn from: [ghost-editor](https://github.com/kurbaitaev/ghost-editor) and [clipify](https://github.com/louisedesadeleer/clipify). Following the speaker by mouth movement is an idea from clipify.

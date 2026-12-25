@@ -220,7 +220,9 @@ def build(p, spans, bdir):
     clips = [a for a in p["anims"] if a["kind"] == "clip"]
     tl, body, info = [], [], []
     size = int(cc.get("size", 72)) if p["exact_words"] else int(cc.get("size", 72)) * .8
-    show = (sp.get("captions") or {}).get("show", True)
+    from . import animate                                         # here, because animate also uses this file
+    drawn = p.get("scenes") is not None                          # a reel made from a script: scenes instead of footage
+    show = (sp.get("captions") or {}).get("show", True) and not drawn
     caps = []
     panel, square = sp.get("style") == "panel", sp.get("style") == "square"
     bx, by, bw, bh = frame_of(sp)
@@ -317,6 +319,9 @@ def build(p, spans, bdir):
         info.append({"kind": a["kind"], "t": round(a["t"], 2), "end": round(a["end"], 2), "y": y, "face_covered": round(hide, 2)})
         body.append(f'<div class="st{" glow" if a.get("glow") else ""}" id="a{i}" style="--hue:var(--{a["color"]});left:{x}px;top:{y}px;width:{w}px;height:{h}px">{art}</div>')
         tl.append(f'stick("#a{i}",{a["t"]:.3f},{a["end"]:.3f},"{a["move"]}",{float(a.get("tilt", 0)):g},{i * 1.7 % 6.28:.2f});')
+    if drawn:
+        more, js = animate.page(p, bdir)
+        body, tl = more + body, tl + js
     if sp.get("channel_name") and not boxed:
         body.append(f'<div id="handle">{esc(b.get("handle") or b.get("name", ""))}</div>')
     if sp.get("progress_bar", True):
@@ -348,10 +353,10 @@ def build(p, spans, bdir):
         shutil.copy(inside(ROOT / "brand/fonts", f["other"]), bdir / f"other{Path(f['other']).suffix}")
     faces_css = f"@font-face{{font-family:Other;src:{other}}}"   # for alphabets the show's own font doesn't have
     vars_ = ";".join(f"--{k}:{v}" for k, v in c.items()) + f";--panel:{(b.get('panel') or {}).get('background', c['dark'])}"
-    (bdir / "index.html").write_text(f"""<!DOCTYPE html><html><head><meta charset="utf-8"><style>:root{{{vars_}}}{faces_css}{CSS}{overlay.CSS}</style><script src="gsap.min.js"></script><script src="kit.js"></script></head><body>
+    (bdir / "index.html").write_text(f"""<!DOCTYPE html><html><head><meta charset="utf-8"><style>:root{{{vars_}}}{faces_css}{CSS}{overlay.CSS}{animate.CSS if drawn else ''}</style><script src="gsap.min.js"></script><script src="kit.js"></script>{'<script src="scene_kit.js"></script>' if drawn else ""}</head><body>
 <div id="root" data-composition-id="main" data-start="0" data-width="{W}" data-height="{H}" data-duration="{p['total']}" data-fps="{FPS}">
 <span id="fontload">A<i style="font-family:Reg">A</i><i style="font-family:Other">Aഅअ</i></span>{overlay.DEFS if floats else ""}
-<video id="base" src="base.mp4" data-start="0" data-duration="{p['total']}" data-media-start="0" data-track-index="0" muted playsinline></video>
+{"" if drawn else f'<video id="base" src="base.mp4" data-start="0" data-duration="{p["total"]}" data-media-start="0" data-track-index="0" muted playsinline></video>'}
 {chr(10).join(body)}
 </div><script>
 const tl=gsap.timeline({{paused:true}});
@@ -372,7 +377,19 @@ window.__timelines=window.__timelines||{{}};window.__timelines["main"]=tl;
     return info
 
 
+def quiet_env():
+    """No usage reports, and no Gemini key: with one, the engine would send stills to Google."""
+    return {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "GOOGLE_API_KEY")} | \
+        {"HYPERFRAMES_NO_TELEMETRY": "1", "DO_NOT_TRACK": "1", "HYPERFRAMES_NO_UPDATE_CHECK": "1"}
+
+
+def stills(bdir, times, out):
+    """Single pictures at the given seconds: frame-00-at-..., in order."""
+    run([ROOT / "node_modules/.bin/hyperframes", "snapshot", bdir, "--at", ",".join(f"{t:g}" for t in times), "--no-end", "--describe", "false", "-o", out],
+        env=quiet_env(), cwd=bdir)
+
+
 def render(bdir, out, quality):
-    env = os.environ | {"HYPERFRAMES_NO_TELEMETRY": "1", "DO_NOT_TRACK": "1", "HYPERFRAMES_NO_UPDATE_CHECK": "1"}
+    env = quiet_env()
     run([ROOT / "node_modules/.bin/hyperframes", "render", bdir, "-o", out, "-q", quality, "-f", FPS, "--sdr", "--quiet",
          "--no-best-effort"], env=env, cwd=bdir)

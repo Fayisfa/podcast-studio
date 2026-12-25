@@ -28,12 +28,14 @@ def find_episode(ref):
     """The episode's short name and its video. Exact names only: a near match is not good enough when removing things."""
     name = ref.strip().rstrip("/").removeprefix("originals/").removeprefix("reels/")
     key = slug(Path(name).stem if Path(name).suffix.lower() in EXT else name)
+    if key == "animated" or name.startswith("animated/"):
+        fail("reels/animated holds the reels made from scripts with /animate. It is not an episode, so nothing was moved.")
     videos = [p for p in sorted((ROOT / "originals").rglob("*")) if p.suffix.lower() in EXT]
     mine = [p for p in videos if slug(p.stem) == key]
     if len(mine) > 1:
         fail("These videos share a name, so their reels can't be told apart. Rename one first:\n  " + "\n  ".join(show(p) for p in mine))
     if not mine and not (ROOT / "reels" / key).is_dir() and not works(key):
-        have = sorted({slug(p.stem) for p in videos} | {d.name for d in (ROOT / "reels").glob("*") if d.is_dir()})
+        have = sorted({slug(p.stem) for p in videos} | {d.name for d in (ROOT / "reels").glob("*") if d.is_dir() and d.name != "animated"})
         fail(f"There is no episode called '{ref}'. Episodes:\n  " + ("\n  ".join(have) or "(none)"))
     return key, mine[0] if mine else None
 

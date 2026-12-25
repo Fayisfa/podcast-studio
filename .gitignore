@@ -6,6 +6,8 @@ finished/*
 work/*
 assets/clips/*
 assets/sfx/*.wav
+assets/sfx/library/
+assets/cast/
 assets/images/*
 assets/music/*
 !**/README.md

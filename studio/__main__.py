@@ -1,6 +1,6 @@
 import argparse, shutil, sys
 try:
-    from . import finish, make, reel
+    from . import animate, finish, make, reel
     from .prepare import EXT, find_video, prepare, sentences
     from .util import *
 except ModuleNotFoundError as e:
@@ -24,6 +24,7 @@ def doctor(_):
     row((ROOT / "models/yunet.onnx").exists(), "face finder", "run ./setup.sh (a basic one is used until then)", False)
     for s in ("ghost-editor", "clipify"):
         row((ROOT / ".claude/skills" / s).exists(), f"public skill {s}", "run ./setup.sh", False)
+    row((ROOT / "vendor/hyperframes/skills/faceless-explainer").exists(), "drawing guides for /animate", "run ./setup.sh", False)
     row(brand().get("name") != "My Podcast", "your own branding", "type /brand in Claude to add your name, logo and colours", False)
     free = shutil.disk_usage(ROOT).free / 1e9
     row(free > 10, f"disk space ({free:.0f} GB free)", "free up some space")
@@ -56,6 +57,13 @@ def add_clip(a):
     print(f"Added {dst.name}")
 
 
+def scripted(ref):
+    d = reel.find_reel(ref)
+    if not animate.is_animated(d):
+        fail(f"{ref} is made from an episode. This command is only for reels made from a script.")
+    return d
+
+
 def main():
     ap = argparse.ArgumentParser(prog="studio", description="Turn podcast episodes into reels.")
     s = ap.add_subparsers(dest="cmd", required=True)
@@ -77,6 +85,14 @@ def main():
     x.add_argument("--yes", metavar="CODE", help="the code shown with the list, after the user says yes")
     x.add_argument("--drop-unfinished", action="store_true", help="also lose reels that have no final version")
     x.set_defaults(f=lambda a: finish.finish(a.episode, a.yes, a.drop_unfinished))
+    y = s.add_parser("animate", help="a reel made only from a script").add_subparsers(dest="step", required=True)
+    x = y.add_parser("new", help="start one from a text file"); x.add_argument("script"); x.add_argument("--name")
+    x.add_argument("--look", required=True, choices=animate.LOOKS); x.add_argument("--language", default="en", choices=animate.LANGUAGES)
+    x.add_argument("--voice", default="none", choices=animate.VOICES)
+    x.set_defaults(f=lambda a: animate.new(a.script, a.name, a.look, a.language, a.voice) and None)
+    x = y.add_parser("storyboard", help="one still picture per scene"); x.add_argument("reel"); x.set_defaults(f=lambda a: animate.storyboard(scripted(a.reel)))
+    x = y.add_parser("voice", help="add a recording, or a folder with one file per line"); x.add_argument("reel"); x.add_argument("source")
+    x.set_defaults(f=lambda a: animate.add_voice(scripted(a.reel), a.source))
     a = ap.parse_args()
     try:
         return a.f(a) or 0

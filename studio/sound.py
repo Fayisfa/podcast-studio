@@ -35,7 +35,42 @@ def effects():
     return d
 
 
+def own_effect(path, out):
+    """An effect from a file: skip the quiet before it, so it starts on its moment, and bring it to a known level."""
+    from . import voice
+    x = voice.read(path)
+    v = voice.level(x, .01)
+    if v.max() < .0005:
+        fail(f"The sound {Path(path).name} is silent.")
+    i = max(0, int(np.flatnonzero(v > v.max() * .12)[0]) - 1) * int(SR * .01)
+    return voice.write(out, x[i:] / abs(x).max() * .9)
+
+
+def alone(p, src, out):
+    """A scripted reel: a voice or none, its own effects, and music that carries the reel when nobody speaks."""
+    d, total, ins, f, tags = effects(), p["total"], [], [], []
+    def add(source, chain, *before):
+        ins.extend([*before, "-i", source]); f.append(f"[{len(tags)}:a]aresample=48000,aformat=channel_layouts=stereo,{chain}[t{len(tags)}]"); tags.append(f"[t{len(tags)}]")
+    add(src or "anullsrc=r=48000:cl=stereo", ("highpass=f=75,loudnorm=I=-16:TP=-2:LRA=9,aresample=48000," if src else "") + f"apad=whole_dur={total},atrim=duration={total}", *([] if src else ["-f", "lavfi"]))
+    if p["music"]:
+        add(p["music"], f"loudnorm=I={-27 if src else -17}:TP=-4,aresample=48000,atrim=duration={total},afade=t=in:d=0.3,afade=t=out:st={max(0, total - 1.2):.3f}:d=1.2", "-stream_loop", "-1")
+    hits = p["hits"] if p["brand"].get("sound_effects", True) and p["spec"].get("sound_effects", True) else []
+    for n, h in enumerate(sorted(hits, key=lambda h: h["t"])):
+        path = own_effect(h["path"], Path(out).with_name(f"effect-{n}.wav")) if h["path"] else d / f"{h['name']}.wav"
+        vol = (.4 if h["path"] else LEVEL.get(h["name"], .22)) * h["level"] * (1 if src else 1.7)
+        ms = max(0, int(h["t"] * 1000) - (80 if h["name"] == "swoosh" else 0))
+        add(path, f"volume={vol:.3f},adelay={ms}:all=1,apad=whole_dur={total},atrim=duration={total}")
+    if src and p["music"]:                                       # the music steps back while someone speaks
+        f += ["[t0]asplit[v0][key]", "[t1][key]sidechaincompress=threshold=0.03:ratio=5:attack=40:release=450[m1]"]
+        tags[:2] = ["[v0]", "[m1]"]
+    finish = "loudnorm=I=-14:TP=-1.5:LRA=9,aresample=48000" if src or p["music"] else "alimiter=limit=0.8:level=false"
+    f.append(f"{''.join(tags)}amix=inputs={len(tags)}:normalize=0:duration=first,{finish},asetpts=N/SR/TB,apad=whole_dur={total},atrim=duration={total}[out]")
+    run(["ffmpeg", "-nostdin", "-v", "error", "-y", *ins, "-filter_complex", ";".join(f), "-map", "[out]", "-t", total, "-c:a", "pcm_s16le", out])
+
+
 def mix(p, src, out):
+    if "scenes" in p:
+        return alone(p, src, out)
     d, total = effects(), p["total"]
     b = p["brand"]
     ins, f, tags = ["-i", src], [], ["[voice]"]

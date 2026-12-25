@@ -45,6 +45,17 @@ clone() { # repo folder commit
   git -C "$2.part" checkout -q "$3"
   mv "$2.part" "$2"; echo "added $2"
 }
+guides() { # folder tag commit: only the drawing guides /animate reads, without the rest of that big project
+  if [ -d "$1" ]; then echo "already here: $1"; return; fi
+  rm -rf "$1.part"; mkdir -p "$(dirname "$1")"
+  git -c advice.detachedHead=false clone -q --depth 1 --branch "$2" --filter=blob:none --no-checkout https://github.com/heygen-com/hyperframes.git "$1.part" ||
+    { echo "The drawing guides could not be downloaded. Run ./setup.sh again later."; return 0; }
+  [ "$(git -C "$1.part" rev-parse HEAD)" = "$3" ] || { echo "The drawing guides changed at their source, so they were not installed."; rm -rf "$1.part"; return; }
+  git -C "$1.part" sparse-checkout set --no-cone /LICENSE /skills/{faceless-explainer,hyperframes,hyperframes-core,hyperframes-animation,hyperframes-creative,media-use}/ /registry/components/{torn-paper-rip,paper-collage-reveal}/
+  git -C "$1.part" checkout -q "$3"
+  rm -rf "$1.part/.git"; echo "skills $2 ($3)" > "$1.part/VERSION"
+  mv "$1.part" "$1"; echo "added $1"
+}
 say "4/5 Speech and face models"
 if [ $MODELS = 1 ]; then
   mkdir -p models
@@ -58,6 +69,7 @@ say "5/5 Public skills (pinned versions)"
 if [ $MODELS = 1 ]; then
   clone kurbaitaev/ghost-editor .claude/skills/ghost-editor ce172726c36293722b08eb57b5b307d4f06389e8
   clone louisedesadeleer/clipify .claude/skills/clipify 4cf39e798693c1e4c810f942ad7d2d6d019c4bd7
+  guides vendor/hyperframes v0.8.159 f35b05fba0e8562b44a1edcf46ac2c1b79c1bca7
 else echo "skipped"; fi
 
 # Start from the neutral look; never overwrite branding that is already there

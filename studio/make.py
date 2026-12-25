@@ -1,15 +1,19 @@
 """Preview and final render, with checks in between."""
 import json, re, shutil, time
-from . import compose, reframe, sound
+from . import animate, compose, reframe, sound, voice
 from .reel import plan, remember, signature
 from .util import *
+
+
+def plan_of(d):
+    return animate.plan(d) if animate.is_animated(d) else plan(d)
 
 
 def srt(p, out):
     def ts(t):
         ms = round(t * 1000)
         return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
-    gs = compose.groups(p["words"], {"max_words": 8}, True)
+    gs = [([{"w": x["text"]}], x["a"], x["b"]) for x in p["lines"]] if "lines" in p else compose.groups(p["words"], {"max_words": 8}, True)
     out.write_text("\n".join(f"{i}\n{ts(a)} --> {ts(b)}\n{' '.join(w['w'] for w in g)}\n" for i, (g, a, b) in enumerate(gs, 1)))
 
 
@@ -28,7 +32,8 @@ def check(path, p, graphics):
     e = run(["ffmpeg", "-hide_banner", "-i", path, "-vf", "blackdetect=d=0.2:pix_th=0.04", "-af", "ebur128=peak=true", "-f", "null", "-"]).stderr
     lufs = float(re.findall(r"I:\s+(-?[\d.]+) LUFS", e)[-1])
     peak = float(re.findall(r"Peak:\s+(-?[\d.]+|-inf) dBFS", e)[-1])
-    if not -16 <= lufs <= -12.5:
+    sparse = p.get("voice") is False and not p.get("music")      # a few effects and silence have no steady loudness
+    if sparse and lufs > -12.5 or not sparse and not -16 <= lufs <= -12.5:
         bad.append(f"loudness is {lufs} LUFS (aim: -14)")
     if peak > -.3:
         bad.append(f"sound peaks at {peak} dB and may crackle")
@@ -42,6 +47,8 @@ def sheet(video, p, spans, out):
     """Still pictures at the moments worth checking: each graphic, camera change and the end."""
     ts = {.1, p["total"] - .3} | {min(a["t"] + .9, a["end"] - .25) for a in p["anims"]} | {s["f0"] / FPS + .2 for s in spans}
     ts |= {p["speech"] * k / 6 for k in range(1, 6)}
+    if "lines" in p:                                             # a scripted reel: every line, and every scene as it opens and closes
+        ts = {.02, p["total"] - .3} | {x["a"] + (x["b"] - x["a"]) * .7 for x in p["lines"]} | {t for s in p["scenes"] for t in (s["t"] + .1, s["end"] - .1)}
     ts = sorted(ts)
     ts = [t for i, t in enumerate(ts) if i == 0 or t - ts[i - 1] > .25][:24]
     sel = "+".join(f"eq(n,{round(t * FPS)})" for t in ts)
@@ -53,17 +60,22 @@ def sheet(video, p, spans, out):
 
 def build(d, quality):
     t0 = time.time()
-    p = plan(d)
+    p = plan_of(d)
     if shutil.disk_usage(ROOT).free < 5e9:
         fail("Less than 5 GB of free disk space. Free some space first.")
     b = p["work"] / "build" / d.name
     shutil.rmtree(b, ignore_errors=True)
     b.mkdir(parents=True)
-    print(f"Making {p['total']:.1f}s: cutting", flush=True)
-    reframe.cut(p, b / "cut.mov")
-    print("Framing the speakers", flush=True)
-    spans = reframe.base(p, b / "cut.mov", b / "base.mp4")
-    sound.mix(p, b / "cut.mov", b / "mix.wav")
+    if "scenes" in p:
+        print(f"Making {p['total']:.1f}s from {len(p['scenes'])} drawn scenes", flush=True)
+        spans = []
+        sound.mix(p, voice.track(d, p["lines"], p["total"], b / "voice.wav") if p["voice"] else None, b / "mix.wav")
+    else:
+        print(f"Making {p['total']:.1f}s: cutting", flush=True)
+        reframe.cut(p, b / "cut.mov")
+        print("Framing the speakers", flush=True)
+        spans = reframe.base(p, b / "cut.mov", b / "base.mp4")
+        sound.mix(p, b / "cut.mov", b / "mix.wav")
     info = compose.build(p, spans, b)
     print("Drawing captions and graphics", flush=True)
     compose.render(b, b / "picture.mp4", quality)
@@ -85,7 +97,7 @@ def preview(d):
 
 
 def final(d):
-    p = plan(d)
+    p = plan_of(d)
     seen = load_json(d / "preview.json") if (d / "preview.json").exists() else {}
     if seen.get("signature") != signature(d, p):
         fail("This version has no preview yet. Run a preview, look at it, then render the final.")
@@ -93,7 +105,7 @@ def final(d):
     out = d / f"{d.parent.name}_{d.name}_1080x1920.mp4"
     run(["ffmpeg", "-v", "error", "-y", "-i", b / "picture.mp4", "-i", b / "mix.wav", "-map", "0:v", "-map", "1:a", "-c:v", "copy",
          "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out])
-    cover = next((min(a["t"] + .9, a["end"] - .25) for a in p["anims"] if a["kind"] == "title"), 1)
+    cover = next((min(a["t"] + .9, a["end"] - .25) for a in p["anims"] if a["kind"] == "title"), min(float(p["spec"].get("cover") or 1), p["total"] - .1))
     run(["ffmpeg", "-v", "error", "-y", "-ss", cover, "-i", out, "-frames:v", 1, "-update", 1, "-q:v", 2, d / "cover.jpg"])
     srt(p, d / "captions.srt")
     bad, lufs = check(out, p, info)

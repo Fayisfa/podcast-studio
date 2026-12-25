@@ -297,14 +297,19 @@ def plan(d):
     over = [x for x in anims if x["kind"] in OVER]
     if any(sum(y["t"] <= x["t"] < y["end"] for y in over) > 4 for x in over):
         warn("More than four pictures or doodles are on screen at once. Consider removing some.")
+    end, end_lines = ending(spec)
+    return {"spec": spec, "brand": b, "meta": meta, "keeps": keeps, "speed": speed, "words": words, "anims": anims, "speech": speech,
+            "end_lines": end_lines,
+            "total": round(speech + end, 4), "exact_words": tr["exact_words"], "work": wd}
+
+
+def ending(spec):
+    """How long the end card stays, and its lines."""
     card = spec.get("end_card", True)
     if not isinstance(card, (bool, dict)) and card is not None:
         fail("end_card: must be true, false, or have lines: under it.")
     end = float(card.get("hold", 2.2 + .9 * len(card.get("lines") or []))) if isinstance(card, dict) else 2.2 if card else 0
-    end = round(end * FPS) / FPS
-    return {"spec": spec, "brand": b, "meta": meta, "keeps": keeps, "speed": speed, "words": words, "anims": anims, "speech": speech,
-            "end_lines": [str(x) for x in (card.get("lines") or [])] if isinstance(card, dict) else [],
-            "total": round(speech + end, 4), "exact_words": tr["exact_words"], "work": wd}
+    return round(end * FPS) / FPS, [str(x) for x in (card.get("lines") or [])] if isinstance(card, dict) else []
 
 
 def scene(x, n, d, words, spec, b):
@@ -339,23 +344,53 @@ def signature(d, p):
     for x in p["anims"]:
         if "path" in x:
             st = Path(x["path"]).stat(); h.update(f"{x['path']}{st.st_size}{st.st_mtime}".encode())
+    for f in p.get("uses", []):                             # characters, music and shared effects of a scripted reel
+        h.update(f.name.encode() + f.read_bytes())
     return h.hexdigest()
 
 
+MEDIA = ("voice", "audio", "pictures")                      # folders only a scripted reel has
+
+
+def drawings(folder):
+    return sorted(x for x in folder.glob("*") if x.suffix in (".js", ".html"))
+
+
+def parts(d):
+    """Every file besides the recipe that makes up a version."""
+    return drawings(d / "scenes") + [f for m in MEDIA for f in sorted((d / m).rglob("*")) if f.is_file() and f.name != ".DS_Store"]
+
+
+def media(d):
+    """The voice, sounds and pictures a reel has now: where each one is, and a mark that changes when it does."""
+    return {str(f.relative_to(d)): hashlib.sha1(f.read_bytes()).hexdigest() + f.suffix for f in parts(d) if f.parent != d / "scenes"}
+
+
 def state(d):
-    """Everything that makes up a version: the recipe and its hand-drawn scenes."""
-    f = d if d.suffix == ".yaml" else d / "reel.yaml"
+    """Everything that makes up a version: the recipe, its drawn scenes and its sounds."""
+    saved = d.suffix == ".yaml"
+    f = d if saved else d / "reel.yaml"
     sc = f.with_suffix("") if f.parent.name == "versions" else d / "scenes"
-    return f.read_bytes() + b"".join(x.name.encode() + x.read_bytes() for x in sorted(sc.glob("*.js")))
+    if saved:
+        m = load_json(f.with_suffix(".json")) if f.with_suffix(".json").exists() else {}
+    else:
+        m = media(d)
+    return f.read_bytes() + b"".join(x.name.encode() + x.read_bytes() for x in drawings(sc)) + (json.dumps(m, sort_keys=True).encode() if m else b"")
 
 
 def remember(d):
     v = sorted((d / "versions").glob("v*.yaml"))
     if not v or state(v[-1]) != state(d):
         n = int(v[-1].stem[1:]) + 1 if v else 1
-        shutil.copy(d / "reel.yaml", d / "versions" / f"v{n:03d}.yaml")
+        if m := media(d):                                   # each different file is kept once, however many versions use it
+            (d / "versions/files").mkdir(exist_ok=True)
+            for f, mark in m.items():
+                if not (d / "versions/files" / mark).exists():
+                    shutil.copy(d / f, d / "versions/files" / mark)
+            (d / "versions" / f"v{n:03d}.json").write_text(json.dumps(m, indent=1, sort_keys=True))
         if (d / "scenes").is_dir():
             shutil.copytree(d / "scenes", d / "versions" / f"v{n:03d}")
+        shutil.copy(d / "reel.yaml", d / "versions" / f"v{n:03d}.yaml")
 
 
 def restore(d, version=None):
@@ -369,8 +404,11 @@ def restore(d, version=None):
     if not pick or not pick.exists():
         fail("There is no earlier version to go back to.")
     shutil.copy(pick, d / "reel.yaml")
-    for x in (d / "scenes").glob("*.js"):                   # remember() has just saved these
+    for x in parts(d):                                      # remember() has just saved these
         x.unlink()
     if pick.with_suffix("").is_dir():
         shutil.copytree(pick.with_suffix(""), d / "scenes", dirs_exist_ok=True)
+    for f, mark in (load_json(pick.with_suffix(".json")) if pick.with_suffix(".json").exists() else {}).items():
+        (d / f).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(d / "versions/files" / mark, d / f)
     print(f"Went back to {pick.stem}. Make a new preview to see it.")

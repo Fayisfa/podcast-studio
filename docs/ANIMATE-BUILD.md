@@ -54,7 +54,7 @@
 - `reading_time(text: str, language: str) -> float`
 - `timeline(spec: dict, spoken: dict[str, float]) -> list[dict]`: each line with `id`, `text`, `a`, `b`
 
-- [ ] Write failing tests:
+- [x] Write failing tests:
 ```python
 def test_reading_time(self):
     self.assertAlmostEqual(animate.reading_time("one two three four", "en"), 1.7)
@@ -73,10 +73,10 @@ def test_mistakes(self):   # unknown look, unknown language, repeated line id, s
     for bad in self.bad_specs():
         with self.assertRaises(StudioError): animate.load(bad)
 ```
-- [ ] Run them: they fail because `animate` does not exist.
-- [ ] Implement. Reading time is `0.5 + 0.3 * words`, times 1.4 for Malayalam. Times round to whole frames. `kokoro` with `ml` fails with a plain message.
-- [ ] Add `studio animate new <script> --name --look --language --voice`. Refuse a name that exists.
-- [ ] Run all tests: pass.
+- [x] Run them: they fail because `animate` does not exist.
+- [x] Implement. Reading time is `0.5 + 0.3 * words`, times 1.4 for Malayalam. Times round to whole frames. `kokoro` with `ml` fails with a plain message.
+- [x] Add `studio animate new <script> --name --look --language --voice`. Refuse a name that exists.
+- [x] Run all tests: pass.
 
 ### Task 3: Voice files
 **Files:** Create `studio/voice.py`. Test `tests/test_animate.py`.
@@ -86,11 +86,11 @@ def test_mistakes(self):   # unknown look, unknown language, repeated line id, s
 - `take(d: Path, source: Path, lines: list[dict]) -> dict[str, float]`: writes `voice/<id>.wav`, returns lengths
 - `lengths(d: Path, lines: list[dict]) -> dict[str, float]`
 
-- [ ] Write failing tests with generated tones and silences: three tones and three lines give three files; two tones and three lines raise `StudioError` naming both counts and the piece times; a folder with one file per line id is accepted; a missing file is named.
-- [ ] Run them: fail.
-- [ ] Implement. Pauses are 0.45 s or longer, found relative to the recording's own loudness. Each piece is levelled to -16 LUFS with 0.08 s kept at either end.
-- [ ] Add `studio animate voice <name> <file or folder>`.
-- [ ] Run all tests: pass.
+- [x] Write failing tests with generated tones and silences: three tones and three lines give three files; two tones and three lines raise `StudioError` naming both counts and the piece times; a folder with one file per line id is accepted; a missing file is named.
+- [x] Run them: fail.
+- [x] Implement. Pauses are 0.45 s or longer, found relative to the recording's own loudness. Each piece is levelled to -16 LUFS with 0.08 s kept at either end.
+- [x] Add `studio animate voice <name> <file or folder>`.
+- [x] Run all tests: pass.
 
 ### Task 4: Draw it and mix it
 **Files:** Modify `studio/make.py` (`build`, `sheet`), `studio/compose.py` (`build`), `studio/sound.py` (`mix`). Test `tests/test_animate.py`, `tests/test_studio.py`.
@@ -103,36 +103,42 @@ def test_mistakes(self):   # unknown look, unknown language, repeated line id, s
 - `sound.mix(p, src, out)`: `src=None` means no episode sound
 - `studio animate storyboard <name>`: writes `storyboard.jpg`, one labelled still per scene
 
-- [ ] Write failing tests: cue time equals line start plus `shift`; a cue outside its scene fails; the page has no `<video id="base"`; Malayalam caption lines are one group with no per-word highlight; a too-wide Malayalam word shrinks; a scene using `Math.random`, `setTimeout`, `fetch` or `http` is refused.
-- [ ] Write a failing sound test: with no voice and no music, a pop at 1.0 s is present in the mix and `make.check` gives no loudness problem.
-- [ ] Run them: fail.
-- [ ] Implement. For a reel with no voice and no music, `check` keeps the peak limit and skips the loudness range.
-- [ ] Render a 4-second fixture reel and look at it.
-- [ ] Render one ordinary podcast reel fixture: its page is unchanged apart from file paths.
-- [ ] Run all tests: pass.
+- [x] Write failing tests: cue time equals line start plus `shift`; a cue outside its scene fails; the page has no `<video id="base"`; Malayalam caption lines are one group with no per-word highlight; a too-wide Malayalam word shrinks; a scene using `Math.random`, `setTimeout`, `fetch` or `http` is refused.
+- [x] Write a failing sound test: with no voice and no music, a pop at 1.0 s is present in the mix and `make.check` gives no loudness problem.
+- [x] Run them: fail.
+- [x] Implement. For a reel with no voice and no music, `check` keeps the peak limit and skips the loudness range.
+- [x] Render a 4-second fixture reel and look at it.
+- [x] Render one ordinary podcast reel fixture: its page is unchanged apart from file paths.
+- [x] Run all tests: pass.
 
 ### Task 5: Undo, approval and clean-up stay safe
 **Files:** Modify `studio/reel.py` (`signature`, `state`, `remember`, `restore`), `studio/finish.py` (`find_episode`). Test `tests/test_studio.py`, `tests/test_finish.py`.
 
 **Interfaces, produces:** `reel.parts(d: Path) -> list[Path]`: every file that makes up a version (`scenes/*.js`, `scenes/*.html`, `voice/*`, `audio/*`).
 
-- [ ] Write failing tests: changing a voice, effect, music, scene or cast file changes the signature; undo brings back an earlier HTML scene and voice line; `find_episode("animated")` raises `StudioError` and leaves every file in place.
-- [ ] Run them: fail.
-- [ ] Implement. Copies of voice and audio in `versions/` are stored once per different file, so old versions don't fill the disk.
-- [ ] Run all tests: pass.
+- [x] Write failing tests: changing a voice, effect, music, scene or cast file changes the signature; undo brings back an earlier HTML scene and voice line; `find_episode("animated")` raises `StudioError` and leaves every file in place.
+- [x] Run them: fail.
+- [x] Implement. Copies of voice and audio in `versions/` are stored once per different file, so old versions don't fill the disk.
+- [x] Run all tests: pass.
 
 ### Task 6: The `/animate` skill
 **Files:** Create `.claude/skills/animate/SKILL.md`, `story.md`, `collage.md`. Modify `setup.sh`, `.claude/skills/setup/SKILL.md`, `studio/__main__.py` (`doctor`), `.gitignore`, `README.md`, `CLAUDE.md`, `docs/ROADMAP.md`.
 
-- [ ] Write `SKILL.md` with the six stages from the spec, each approval point, the ElevenLabs list and yes, and the parts of the vendored skills to ignore (updates, sign-in, usage notes, helpers).
-- [ ] Write the two look guides from the approved look tests, including the cast and the paper rules.
-- [ ] Add a small sparse, pinned download to `setup.sh`. Running it twice changes nothing.
-- [ ] `doctor` reports the vendored skills in plain words.
-- [ ] Ignore `vendor/`, `assets/cast/`, `assets/sfx/library/`. Check with `git check-ignore`.
-- [ ] Run all tests and `./bin/studio doctor`: pass.
+- [x] Write `SKILL.md` with the six stages from the spec, each approval point, the ElevenLabs list and yes, and the parts of the vendored skills to ignore (updates, sign-in, usage notes, helpers).
+- [x] Write the two look guides from the approved look tests, including the cast and the paper rules.
+- [x] Add a small sparse, pinned download to `setup.sh`. Running it twice changes nothing.
+- [x] `doctor` reports the vendored skills in plain words.
+- [x] Ignore `vendor/`, `assets/cast/`, `assets/sfx/library/`. Check with `git check-ignore`.
+- [x] Run all tests and `./bin/studio doctor`: pass.
 
 ### Task 7: Two real reels
 - [ ] Without a voice: a real 30-second script, script to final, in the look the user prefers.
 - [ ] With an ElevenLabs voice: a Malayalam script in the other look.
 - [ ] A short English line with a recording, to prove the free path.
 - [ ] The user approves each storyboard and preview. Fix what they raise, then update the look guides.
+
+## Changed while building
+- `mascot-rig` is not installed by setup. Our own characters from the look test (`cast/boy.js`, `cast/grandmother.js`) do that job and match the approved look.
+- Scenes are one `draw(t, cues, tools)` function, not free-form pages. It is simpler to write and can be tested before a render.
+- A cue can also land on a word, or on a second within the scene.
+- ElevenLabs word times are used when they are saved beside the voice, so Malayalam captions can light up word by word. A recording without word times shows whole lines.
