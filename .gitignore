@@ -21,6 +21,7 @@ brand/fonts/*
 .venv/
 node_modules/
 models/
+vendor/
 .claude/skills/ghost-editor/
 .claude/skills/clipify/
 .claude/settings.local.json
