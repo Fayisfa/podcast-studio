@@ -26,6 +26,9 @@ In Claude, type `/brand` and give it your show's name, logo, colours, and any na
 ## Finish an episode
 When you are done with an episode, type `/finish ep012`. It shows what will be kept and removed, and waits for your yes. The final reels, with their covers and subtitles, go to `finished/ep012/`. Everything else from that episode, including the original video, goes to the Trash. After that its reels can't be changed unless you put the original back and make them again.
 
+## Trailer of a whole episode
+Type `/trailer ep012.mp4`. Claude suggests the strongest lines from the whole episode, you choose, and it joins them into one short trailer: a nearly square picture on black, with big words and doodles.
+
 ## Animated reel from a script
 No footage needed. Type `/animate` with your script, or a file that holds it:
 
@@ -45,9 +48,9 @@ Claude first shows a storyboard, one picture per scene, then a preview, then mak
 | `mixed` | A bit of both |
 | `clean` | The speaker, captions, a title and a name tag |
 | `spotlight` | One person explains one thing. Key words light up, and the speaker blurs while a picture shows in front. Your channel name stays on screen |
-| `trailer` | Short moments from the whole episode joined together, in a nearly square picture on black, with big words and doodles |
+| `doodle` | One funny or surprising story, told fast: hand-drawn doodles, big words and quick zooms, in a nearly square picture on black |
 
-Examples: `/reel ep012.mp4 12:30-13:00 spotlight` and `/reel ep012.mp4 trailer` (Claude suggests the lines and you choose).
+Example: `/reel ep012.mp4 12:30-13:00 spotlight`.
 
 Any of them can also have big styled words that appear as they are said (English, Malayalam or Hindi), hand-drawn doodles and pictures floating beside the speaker, and zooms. Just ask: `make "13-hour outage" big, and draw a sad robot next to him`.
 

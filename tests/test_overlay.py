@@ -184,7 +184,7 @@ class InAReel(unittest.TestCase):
 
     def test_type_sets_up_a_new_reel(self):
         meta = {"duration": 8, "video_path": "/x/ep.mp4"}
-        for kind, style, want in (("mixed", None, "full"), ("spotlight", None, "full"), ("trailer", None, "square"), ("trailer", "panel", "panel"), ("mixed", "square", "square")):
+        for kind, style, want in (("mixed", None, "full"), ("spotlight", None, "full"), ("trailer", None, "square"), ("trailer", "panel", "panel"), ("doodle", None, "square"), ("doodle", "full", "full"), ("mixed", "square", "square")):
             with tempfile.TemporaryDirectory() as t, mock.patch.object(reel, "ROOT", Path(t)), contextlib.redirect_stdout(io.StringIO()), \
                     mock.patch.object(reel, "prepare", lambda v: (meta, {"words": self.ws}, Path(t))):
                 got = load_yaml(reel.new("ep.mp4", ["0-7"], "a", kind, style=style) / "reel.yaml")
@@ -197,6 +197,10 @@ class InAReel(unittest.TestCase):
             notes = self.plan(Path(t), [], type="trailer", style="square")[1]
             self.assertIn("three or more", notes)
             self.assertIn("no big words", notes)
+            notes = self.plan(Path(t), [], type="doodle", style="square")[1]
+            self.assertIn("no doodles", notes)
+            self.assertNotIn("three or more", notes)        # one story, so one part is fine
+            self.assertNotIn("no doodles", self.plan(Path(t), [{"kind": "doodle", "draw": "coin", "at": 1}], type="doodle", style="square")[1])
 
     def test_nothing_hangs_over_into_the_next_moment(self):
         two = [{"from": 0, "to": 2.4}, {"from": 4, "to": 8}]

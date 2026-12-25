@@ -8,6 +8,7 @@ from .prepare import prepare, sentences
 # type -> the settings a new reel of that type starts with
 TYPES = {"animated": {}, "footage": {}, "mixed": {}, "clean": {},
          "spotlight": {"style": "full", "channel_name": True, "progress_bar": False},
+         "doodle": {"style": "square", "trim_pauses": .4, "progress_bar": False},
          "trailer": {"style": "square", "trim_pauses": .4, "progress_bar": False}}
 LAYOUTS = {"auto", "follow", "split", "fit"}
 # animation -> (needed fields, default seconds on screen)
@@ -287,6 +288,8 @@ def plan(d):
         warn("This is a clean reel but it has graphics or clips.")
     if kind == "spotlight" and not has & {"words", "float"}:
         warn("This is a spotlight reel but it has no big words or floating pictures yet.")
+    if kind == "doodle" and "doodle" not in has:
+        warn("This is a doodle reel but it has no doodles yet.")
     if kind == "trailer" and "words" not in has:
         warn("This is a trailer but it has no big words yet.")
     if kind == "trailer" and len(spec["segments"]) < 3:

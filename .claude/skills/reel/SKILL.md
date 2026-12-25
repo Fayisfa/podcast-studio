@@ -1,7 +1,7 @@
 ---
 name: reel
-description: Make or change a vertical reel from a podcast episode. Use when the user types /reel, asks for a reel, short or clip from a video in originals/, or asks to change a reel made here.
-argument-hint: <video> <12:30-13:15 | topic> [animated|footage|mixed|clean|spotlight|trailer] [what to show]
+description: Make or change a vertical reel from a podcast episode. Use when the user types /reel, asks for a reel, short or clip from a video in originals/, or asks to change a reel made here. For a trailer of a whole episode, use the trailer skill.
+argument-hint: <video> <12:30-13:15 | topic> [animated|footage|mixed|clean|spotlight|doodle] [what to show]
 ---
 Request: $ARGUMENTS
 
@@ -10,7 +10,7 @@ Run everything through `./bin/studio` from the project folder. Never edit files 
 ## 1. Find the moment
 - Exact time: use it. `1:30` means 1 min 30 s; `1:30:00` means 1 h 30 min.
 - Rough time or topic: `./bin/studio transcript "<video>" --range 12:00-14:00` or `--find "words"`. If several places fit, show them and ask.
-- Nothing given: follow the `moments` skill. For a trailer, list single lines to choose from (see recipe.md).
+- Nothing given: follow the `moments` skill. For a trailer of the whole episode, use the `trailer` skill instead.
 - Several parts can be joined, in order. If joining could change what the speaker meant, say so and ask first.
 
 ## 2. Choose the type
@@ -21,14 +21,14 @@ Run everything through `./bin/studio` from the project folder. Never edit files 
 | `mixed` | default | both, sparingly |
 | `clean` | emotion, story, strong opinion | title and name only |
 | `spotlight` | health, tips, product or fact explained by one person | words, float with `blur: true`, slow zoom, channel name |
-| `trailer` | teasing a whole episode, several people, funny or emotional lines | 4-7 short moments joined, words, doodle, quick zoom |
+| `doodle` | one funny or surprising story or reaction, from one part of the episode | doodle, words, quick zoom |
 
-If the user did not say, pick one and tell them which. How to build a spotlight or a trailer: see recipe.md.
+If the user did not say, pick one and tell them which. How to build a spotlight or a doodle reel: see recipe.md.
 
-The type sets the style, so give `--style` only to change it (`spotlight` is `full`, `trailer` is `square`, the rest are `full`):
+The type sets the style, so give `--style` only to change it (`spotlight` is `full`, `doodle` is `square`, the rest are `full`):
 - `full`: the speaker fills the screen. Best for footage in 1080p or better, and emotional moments.
 - `panel`: logo on top, wide video in the middle, a big headline below. Best for explaining a topic, wide or 720p footage, and reels that should look like a series. Graphics and scenes take over the video while the voice carries on.
-- `square`: a nearly square picture on black, small logo in the corner. Best for trailers. Sharper than `full` for 720p footage.
+- `square`: a nearly square picture on black, small logo in the corner. Best for doodle reels and trailers. Sharper than `full` for 720p footage.
 
 For a spotlight from 720p footage, tell the user it will look soft in `full`, and offer `--style square`.
 

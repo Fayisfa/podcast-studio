@@ -3,13 +3,13 @@
 Captions are in English. The separate app is on hold: see APP-PLAN.md.
 
 ## Version 1 (this repository)
-One reel at a time: `/setup`, `/moments`, `/reel`, `/brand`. Six types: animated, footage, mixed, clean, spotlight, trailer.
+One reel at a time: `/setup`, `/moments`, `/reel`, `/trailer`, `/brand`. Six types of reel: animated, footage, mixed, clean, spotlight, doodle.
 
 **`/animate`**: fully animated reels from a script alone, as a character story or a paper collage, with or without a voice, in English or Malayalam. See ANIMATE-PLAN.md.
 
 ## Version 2
 - `/animate` in more languages and looks
-- Several reels in one go, episode trailers, post text and cover designs
+- Several reels in one go, post text and cover designs
 - Square (1:1) and wide (16:9) versions
 - Three or more speakers, screen on top with speaker below, translated captions
 - Learning a style from a video in `references/`

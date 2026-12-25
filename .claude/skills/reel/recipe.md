@@ -2,7 +2,7 @@
 
 ```yaml
 video: /path/to/originals/ep012.mp4
-type: animated              # animated | footage | mixed | clean | spotlight | trailer
+type: animated              # animated | footage | mixed | clean | spotlight | doodle (trailer: made by /trailer)
 style: full                 # full | panel (logo on top, video in the middle, headline below) | square (nearly square on black, logo in the corner)
 headline: [Why, sleep, matters]   # panel style: 1 to 4 short lines
 segments:                   # one or more parts, joined in this order
@@ -100,11 +100,18 @@ One person explains one thing, and the key words and pictures light up around th
 - {kind: zoom, on: the real reason, speed: slow, to: 1.15, hold: 4}
 ```
 
-## A trailer reel
-Short moments from all over the episode that make people want the whole thing.
-- 4 to 7 moments of 2-6 seconds each, 15 to 35 seconds in all. If the user gave no times, read the whole transcript, show a numbered list of 6-10 candidate lines (time, words, why) and let them choose. Do not pick for them.
-- Open with a question or the most surprising line, and end on an unfinished thought. Two moments side by side must not make it sound as if one answers the other when it did not: say so and ask.
-- `words` on most moments, set beside or under the speaker, with the one word that matters *starred*. Leave one or two moments with plain captions only.
-- A `doodle` for things you can picture, a quick `zoom` on a reaction, a `name` the first time each person appears (ask for names).
-- Leave `hold` out, so nothing hangs over into the next moment.
-- `end_card: {lines: [Full episode, out now]}` works well. Cards such as number, flow and list hide the speaker, so avoid them here.
+## A doodle reel
+One funny or surprising story, told fast, with little drawings that act it out. It stays with one part of the episode; for moments from all over it, use the `trailer` skill.
+- 15 to 40 seconds, one story, in the order it was told. Cut slow lines by listing several `segments`, as long as the meaning stays the same.
+- Open on the line that makes people ask "what happened next?", and end on the punchline.
+- 3 to 6 `doodle`s, each on the word that names the thing. They are white lines, so if one lands on light clothes, move it with `place: top`. Mix sizes and places, and use `move: spin` or `tilt` on one or two. Draw your own with SVG paths when no name fits.
+- 2 to 4 `words` on the strongest lines, with the one word that matters *starred*, and one quick `zoom` on the reaction or punchline.
+- Leave one or two lines with plain captions only, so the jokes have room.
+- Cards such as number, flow and list hide the speaker, so avoid them here.
+
+```yaml
+- {kind: words, on: it got access, lines: [it got access, "to the *BANK*"]}
+- {kind: doodle, draw: card, on: the bank, size: medium, tilt: -8}
+- {kind: doodle, draw: robot, on: it subscribed, place: right, size: small}
+- {kind: zoom, on: so dangerous, to: 1.2, speed: quick}
+```
