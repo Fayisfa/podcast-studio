@@ -26,6 +26,8 @@ models/
 vendor/
 .claude/skills/ghost-editor/
 .claude/skills/clipify/
+.agents/skills/ghost-editor/
+.agents/skills/clipify/
 .claude/settings.local.json
 # Secrets
 .env
